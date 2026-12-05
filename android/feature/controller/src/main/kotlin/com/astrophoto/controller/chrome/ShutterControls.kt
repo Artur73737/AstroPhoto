@@ -17,17 +17,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.astrophoto.controller.model.*
 import com.astrophoto.network.*
-import com.astrophoto.protocol.*
 
-@Composable internal fun ShutterControls(state: RemoteState, mode: CameraMode, action: ShutterAction, gallery: () -> Unit, secondary: @Composable () -> Unit, perform: () -> Unit) {
+@Composable internal fun RecentPhotosButton(state: RemoteState, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = state.authenticated, modifier = Modifier.testTag("open-gallery")) {
+        val image = state.thumbnail
+        if (image == null) Icon(Icons.Outlined.PhotoLibrary, "Photos on PC", tint = Color.White)
+        else Image(image.asImageBitmap(), "Photos on PC", Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
+    }
+}
+
+@Composable internal fun ShutterControls(mode: CameraMode, action: ShutterAction, secondary: @Composable () -> Unit, perform: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(88.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = gallery, enabled = state.authenticated, modifier = Modifier.size(48.dp).testTag("open-gallery")) {
-            val image = state.thumbnail
-            if (image == null) Icon(Icons.Outlined.PhotoLibrary, "Photos on PC", tint = Color.White)
-            else Image(image.asImageBitmap(), "Photos on PC", Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
-        }
+        Spacer(Modifier.size(48.dp))
         val fill = when { !action.enabled -> Color.DarkGray; action.stop -> Color(0xFFE65353); else -> Color.White }
-        Box(Modifier.size(78.dp).border(2.dp, if (action.enabled) Color.White else Color.Gray, CircleShape).padding(6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(78.dp).border(2.dp, if (action.enabled) Color(0xFFFF42B5) else Color(0xFF9B3978), CircleShape).padding(6.dp), contentAlignment = Alignment.Center) {
             FilledIconButton(onClick = perform, enabled = action.enabled, modifier = Modifier.fillMaxSize().testTag("primary-camera-action"),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = fill, contentColor = if (action.stop) Color.White else Color.Black, disabledContainerColor = fill)) {
                 if (action.stop) Icon(Icons.Outlined.Stop, action.label, Modifier.size(30.dp))
@@ -38,10 +41,10 @@ import com.astrophoto.protocol.*
     }
 }
 
-@Composable internal fun CameraFooter(mode: CameraMode, general: () -> Unit, modeSettings: () -> Unit, connection: () -> Unit, authenticated: Boolean) {
+@Composable internal fun CameraFooter(mode: CameraMode, general: () -> Unit, modeSettings: () -> Unit, modes: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         IconButton(onClick = general, modifier = Modifier.size(48.dp).testTag("general-settings")) { Icon(Icons.Outlined.Settings, "General settings", tint = Color.White) }
-        TextButton(onClick = connection) { Text(if (authenticated) "Connection" else "Pair with PC", style = MaterialTheme.typography.labelSmall, color = Color.LightGray) }
+        Box(Modifier.weight(1f)) { modes() }
         IconButton(onClick = modeSettings, modifier = Modifier.size(48.dp).testTag("mode-settings")) { Icon(Icons.Outlined.Tune, "${mode.title} settings", tint = Color.White) }
     }
 }

@@ -1,6 +1,8 @@
 package com.astrophoto.controller
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -12,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,6 +31,7 @@ import com.astrophoto.network.*
 import com.astrophoto.protocol.*
 import com.astrophoto.settings.*
 import com.astrophoto.zwocapture.ZwoCaptureControls
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
 
 private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs }
@@ -48,6 +53,20 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
     val mode = resolveMode(state, CameraMode.entries.firstOrNull { it.name == requested } ?: CameraMode.Photo)
     val action = shutterAction(state, mode)
     val connected = state.snapshot.flag("connected")
+    val cameraParameters = quickCameraParameters(state)
+    var selectedParameterId by rememberSaveable(state.isZwo, state.snapshot.text("model")) { mutableStateOf<String?>(null) }
+    var regulatorVisible by remember(state.isZwo, state.snapshot.text("model")) { mutableStateOf(false) }
+    var selectingParameter by remember { mutableStateOf(false) }
+    var touchingRegulator by remember { mutableStateOf(false) }
+    var regulatorActivity by remember { mutableIntStateOf(0) }
+    LaunchedEffect(regulatorVisible, selectingParameter, touchingRegulator, regulatorActivity) {
+        if (regulatorVisible && !selectingParameter && !touchingRegulator) {
+            delay(5_000L)
+            regulatorVisible = false
+        }
+    }
+    val selectedParameter = cameraParameters.firstOrNull { it.text("id") == selectedParameterId }
+        ?: cameraParameters.firstOrNull()
     LaunchedEffect(state.settings["focus_peaking"]) { repository.processedPreview(state.settings.flag("focus_peaking")) }
     fun command(tool: String, action: String) = repository.command(tool, buildJsonObject { put("action", action) })
     fun perform() {
@@ -77,6 +96,7 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                             Text(cameraReadout(state), color = Color.LightGray, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    RecentPhotosButton(state, onClick = { sheet = CameraSheet.Gallery })
                     IconButton(
                         onClick = { previewRotation = (previewRotation + 90) % 360 },
                         modifier = Modifier.semantics { stateDescription = "Preview rotation ${previewRotation} degrees" }
@@ -99,8 +119,45 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                 }
             },
             status = { CameraStatus(state, mode) },
+            regulator = {
+                if (regulatorVisible) selectedParameter?.let { parameter ->
+                    key(state.isZwo, parameter.text("id")) {
+                        CameraParameterRegulator(
+                            parameter, state, repository,
+                            Modifier.pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    touchingRegulator = true
+                                    try {
+                                        do {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        } while (event.changes.any { it.pressed })
+                                    } finally {
+                                        touchingRegulator = false
+                                        regulatorActivity++
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+            },
+            parameters = {
+                CameraParameterStrip(
+                    cameraParameters,
+                    selectedParameter?.text("id"),
+                    onScrollChanged = { scrolling ->
+                        selectingParameter = scrolling
+                        if (scrolling) regulatorVisible = true
+                    },
+                    onCenteredClick = {
+                        regulatorVisible = true
+                        regulatorActivity++
+                    },
+                ) { selectedParameterId = it }
+            },
             shutter = {
-                ShutterControls(state, mode, action, { sheet = CameraSheet.Gallery }, secondary = {
+                ShutterControls(mode, action, secondary = {
                     when {
                         state.captureActive -> {
                             val paused = state.snapshot.obj("sequence").text("state") in listOf("Paused", "In pausa")
@@ -113,8 +170,14 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                     }
                 }, perform = ::perform)
             },
-            modes = { ModeCarousel(CameraMode.available(state.isZwo), mode, !state.acquisitionActive && !state.busy) { requested = it.name; showCapture = false } },
-            footer = { CameraFooter(mode, { sheet = CameraSheet.General }, { sheet = CameraSheet.Mode }, { sheet = CameraSheet.Connection }, state.authenticated) },
+            footer = {
+                CameraFooter(mode, { sheet = CameraSheet.General }, { sheet = CameraSheet.Mode }) {
+                    ModeCarousel(CameraMode.available(state.isZwo), mode, !state.acquisitionActive && !state.busy) {
+                        requested = it.name
+                        showCapture = false
+                    }
+                }
+            },
         )
     }
     val dismiss = { sheet = CameraSheet.None }

@@ -2,6 +2,7 @@ package com.astrophoto.controller.chrome
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -12,8 +13,9 @@ import androidx.compose.ui.unit.dp
     preview: @Composable (Modifier) -> Unit,
     status: @Composable () -> Unit,
     shutter: @Composable () -> Unit,
-    modes: @Composable () -> Unit,
     footer: @Composable () -> Unit,
+    regulator: @Composable () -> Unit = {},
+    parameters: @Composable () -> Unit = {},
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (maxWidth > maxHeight) {
@@ -23,14 +25,29 @@ import androidx.compose.ui.unit.dp
                     preview(Modifier.weight(1f).fillMaxWidth().testTag("camera-preview"))
                 }
                 Column(Modifier.width(232.dp).fillMaxHeight().padding(horizontal = 8.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-                    status(); shutter(); modes(); footer()
+                    status()
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { regulator() }
+                    shutter()
+                    parameters()
+                    footer()
                 }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 header()
-                preview(Modifier.weight(1f).fillMaxWidth().testTag("camera-preview"))
-                status(); shutter(); modes(); footer()
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    preview(Modifier.matchParentSize().testTag("camera-preview"))
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        regulator()
+                        shutter()
+                    }
+                }
+                status()
+                parameters()
+                footer()
             }
         }
     }

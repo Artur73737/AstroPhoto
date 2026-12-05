@@ -33,8 +33,11 @@ class CameraWorkspaceTest {
                     preview = { Box(it) },
                     status = { Spacer(Modifier.height(48.dp)) },
                     shutter = { Spacer(Modifier.height(88.dp)) },
-                    modes = { ModeCarousel(CameraMode.available(false), mode, true) { mode = it } },
-                    footer = { CameraFooter(mode, { opened = "General opened" }, { opened = "${mode.title} opened" }, {}, true) },
+                    footer = {
+                        CameraFooter(mode, { opened = "General opened" }, { opened = "${mode.title} opened" }) {
+                            ModeCarousel(CameraMode.available(false), mode, true) { mode = it }
+                        }
+                    },
                 )
             }
         }

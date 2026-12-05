@@ -102,7 +102,7 @@ import java.util.Locale
                     else -> "LIVE VIEW STOPPED"
                 }
                 Text(sourceLabel, color = AstroCyan, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.TopStart).padding(12.dp).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(8.dp)).padding(6.dp))
-                Row(Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Color.Black.copy(alpha = .75f), CircleShape).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 48.dp).background(Color.Black.copy(alpha = .75f), CircleShape).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     state.snapshot.obj("camera_module").array("zoom_ratios").forEach { ratio ->
                         val selected = state.snapshot.obj("frame").text("zoom") == ratio.jsonPrimitive.content
                         FilterChip(selected = selected, onClick = { repository.command("live_zoom", json("ratio" to ratio)) }, enabled = live && state.canChangeCamera && (!autoPoint || ratio.jsonPrimitive.content == "1"), label = { Text("${ratio.jsonPrimitive.content}×") })
