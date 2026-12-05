@@ -31,6 +31,7 @@ enum class Property {
     ExposureMicroseconds
 };
 std::string propertyName(Property);
+double shutterSeconds(const std::string&);
 std::filesystem::path pathFromUtf8(const std::string&);
 struct Choice {
     std::uint32_t value{};
@@ -103,6 +104,7 @@ struct Config {
     bool focusPeaking{};
     bool starPeaking{};
     bool turboLiveStream{};
+    int liveViewMaxEdge{};
     float peakingThreshold{35.0f};
     SaveDestination saveDestination{SaveDestination::PcOnly};
     bool crosshairEnabled{true};
@@ -132,6 +134,7 @@ struct CapturedPhoto {
     std::uint64_t revision{};
     FrameType type{FrameType::Light};
     std::vector<std::filesystem::path> files;
+    std::optional<std::chrono::system_clock::time_point> exposureMidpoint;
 };
 struct ImageRect {
     int x{}, y{}, width{}, height{};
@@ -260,6 +263,8 @@ struct Progress {
     std::uint64_t completed{}, total{};
     bool pauseRequested{};
     std::string detail;
+    double exposureSeconds{}, exposureElapsed{};
+    bool exposureActive{};
 };
 using Log = std::function<void(const std::string&, const std::string&)>;
 class SequenceEngine {
@@ -288,7 +293,8 @@ private:
     Progress progress_;
     Phase phase_{Phase::Configure};
     SteadyTime deadline_{}, retryAt_{};
-    SteadyTime nextCaptureAt_{};
+    SteadyTime nextCaptureAt_{}, exposureStarted_{};
+    std::chrono::system_clock::time_point exposureUtc_{};
     CapturedPhoto lastCapture_;
     std::uint64_t counter_{};
     int shotInRow_{}, retries_{};

@@ -278,6 +278,9 @@ J snapshot(const Snapshot& s) {
           {"completed", s.progress.completed},
           {"total", s.progress.total},
           {"pause_requested", s.progress.pauseRequested},
+          {"exposure_active", s.progress.exposureActive},
+          {"exposure_seconds", s.progress.exposureSeconds},
+          {"exposure_elapsed", s.progress.exposureElapsed},
           {"detail", s.progress.detail}}},
         {"frame",
          {{"revision", s.frame.revision},
@@ -383,18 +386,25 @@ ControlJson ControlApi::call(const J& request, const std::function<J(const J&)>&
     const auto method = request.at("method").get<std::string>();
     const auto p = request.value("params", J::object());
     const auto s = mailbox_.snapshot();
-    if (method == "state")
+    if (method == "state") {
+        auto camera = snapshot(s);
+#ifdef ASTRO_WITH_ZWO
+        camera["plate_solve"] = J::parse(ui::zwoNorthControl(R"({"action":"state"})"));
+#endif
         return {
             {"ok", true},
-            {"state", snapshot(s)},
+            {"state", std::move(camera)},
             {"ui", uiState(ui_.controlState())},
             {"preview_performance", previewPerformance_},
             {"ui_frame", ImGui::GetFrameCount()},
             {"core_tick", s.coreTick},
             {"threads", {{"ui", std::hash<std::thread::id>{}(std::this_thread::get_id())}, {"core", s.coreThreadId}}}};
+    }
 #ifdef ASTRO_WITH_ZWO
     if (method == "true_north") {
-        if (p.value("action", std::string{}) != "state") {
+        ui::bindNorthCamera(mailbox_, ui_.controlConfig());
+        const auto action = p.value("action", std::string{});
+        if (action == "demo" || action == "solve" || action == "capture_review") {
             auto view = ui_.controlState();
             view.viewZwo = true;
             view.panels[2] = true;

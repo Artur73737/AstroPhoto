@@ -22,6 +22,9 @@
 #include <astro/imaging/encoding/ControlImage.hpp>
 #include <astro/mcp/transport/McpTransport.hpp>
 #include <astro/remote/server/RemoteServer.hpp>
+#ifdef ASTRO_WITH_ZWO
+#include <astro/features/true_north/workspace/ZwoWorkspace.hpp>
+#endif
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <imgui_impl_glfw.h>
@@ -90,8 +93,31 @@ struct Texture {
     }
     std::unique_ptr<astro::LiveProcessor> processor;
     std::uint64_t requestedRevision{}, contextSalt{};
+    int liveMaxEdge{};
+    void uploadLive() {
+        const auto& pixels = displayPeaking ? markedPixels : livePixels;
+        const int edge = std::max(pixels.width, pixels.height);
+        if (liveMaxEdge == 0 || edge <= liveMaxEdge) {
+            upload(pixels);
+            return;
+        }
+        astro::PreviewPixels scaled;
+        scaled.width = std::max(1, pixels.width * liveMaxEdge / edge);
+        scaled.height = std::max(1, pixels.height * liveMaxEdge / edge);
+        scaled.rgba.resize(std::size_t(scaled.width) * scaled.height * 4);
+        for (int y = 0; y < scaled.height; ++y)
+            for (int x = 0; x < scaled.width; ++x) {
+                const auto source = std::size_t(y * pixels.height / scaled.height) * pixels.width +
+                                    x * pixels.width / scaled.width;
+                std::copy_n(pixels.rgba.data() + source * 4, 4,
+                            scaled.rgba.data() + (std::size_t(y) * scaled.width + x) * 4);
+            }
+        upload(scaled);
+    }
     void update(const astro::LiveFrame& frame, bool enabled, float level, bool stars, astro::FocusTarget target,
-                std::uint64_t context) {
+                std::uint64_t context, int maxEdge) {
+        const bool resolutionChanged = maxEdge != liveMaxEdge;
+        liveMaxEdge = maxEdge;
         if (frame.jpeg.empty()) return;
         if (!processor) processor = std::make_unique<astro::LiveProcessor>();
         context ^= contextSalt;
@@ -118,11 +144,13 @@ struct Texture {
             histogramMs += result->histogramMs;
             peakingMs += result->peakingMs;
             auto begin = std::chrono::steady_clock::now();
-            upload(result->peaking ? markedPixels : livePixels);
+            uploadLive();
             uploadMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
             ++decodedFrames;
             ++processedFrames;
             revision = result->revision;
+        } else if (resolutionChanged && !livePixels.rgba.empty()) {
+            uploadLive();
         }
     }
     void uploadStack(const astro::StackPreview& image) {
@@ -505,6 +533,9 @@ int run(const RunOptions& options) {
         const auto uiFrameStarted = std::chrono::steady_clock::now();
         glfwPollEvents();
         const auto state = mailbox.snapshot();
+#ifdef ASTRO_WITH_ZWO
+        astro::ui::updateNorthCapture();
+#endif
         if (updateChecker) {
             if (ui.takeUpdateCheckRequest()) {
                 if (updateChecker->running())
@@ -576,7 +607,7 @@ int run(const RunOptions& options) {
         } else
             try {
                 texture.update(state.frame, ui.focusPeaking(), ui.peakingThreshold(), ui.starPeaking(),
-                               ui.focusTarget(), focusContext);
+                               ui.focusTarget(), focusContext, ui.controlConfig().liveViewMaxEdge);
             } catch (const std::exception& e) {
                 frameError = e.what();
             }
@@ -658,11 +689,14 @@ int run(const RunOptions& options) {
                     auto& t = source == "stack" ? stackTexture : source == "live" ? texture : capturedTexture;
                     if (!t.id || t.width < 1 || t.height < 1 || (source == "live" && !current.liveView))
                         throw std::runtime_error("No preview available");
-                    if (static_cast<std::uint64_t>(t.width) * t.height > 16000000)
+                    const auto& livePixels = t.displayPeaking ? t.markedPixels : t.livePixels;
+                    const int width = source == "live" ? livePixels.width : t.width;
+                    const int height = source == "live" ? livePixels.height : t.height;
+                    if (static_cast<std::uint64_t>(width) * height > 16000000)
                         throw std::runtime_error("Preview exceeds 16 megapixels");
                     std::string bytes;
                     if (source == "live") {
-                        const auto& pixels = t.displayPeaking ? t.markedPixels : t.livePixels;
+                        const auto& pixels = livePixels;
                         bytes.assign(reinterpret_cast<const char*>(pixels.rgba.data()), pixels.rgba.size());
                     } else {
                         glfwMakeContextCurrent(window);
@@ -672,8 +706,8 @@ int run(const RunOptions& options) {
                     }
                     return astro::ControlJson{{"format", "rgba"},
                                               {"turbo", ui.controlConfig().turboLiveStream},
-                                              {"width", t.width},
-                                              {"height", t.height},
+                                              {"width", width},
+                                              {"height", height},
                                               {"revision", source == "stack"  ? stackTexture.revision
                                                            : source == "live" ? t.revision
                                                                               : previewRevision}}

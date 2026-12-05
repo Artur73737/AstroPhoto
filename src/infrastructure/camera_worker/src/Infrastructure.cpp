@@ -493,7 +493,8 @@ CameraWorker::CameraWorker(Mailbox& mailbox, Config config, std::filesystem::pat
                                 break;
                             case Action::Start:
                             case Action::CaptureSingle:
-                                if (state.cameraModule.id == "zwo_asi")
+                                if (state.cameraModule.id == "zwo_asi" &&
+                                    (cmd.action != Action::CaptureSingle || !cmd.config.singleCapture.scientificRaw))
                                     throw CameraError(
                                         "Use the dedicated ZWO Capture panel for continuous frame acquisition");
                                 validate(cmd.config);

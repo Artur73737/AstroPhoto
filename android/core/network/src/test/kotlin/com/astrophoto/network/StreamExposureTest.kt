@@ -21,6 +21,22 @@ class StreamExposureTest {
         assertNull(state(active = false).streamExposureProgress())
         assertNull(state(module = "canon_eos_1100d").streamExposureProgress())
     }
+    @Test fun estimatesCaptureAndStackExposureButNotShortShotsOrProcessing() {
+        fun read(seconds: Double, stack: Boolean, exposing: Boolean) = state().copy(snapshot = buildJsonObject {
+            put(if (stack) "live_stack" else "sequence", buildJsonObject {
+                put("state", "Running")
+                put("active", true)
+                put("phase", if (exposing) "exposing" else "processing")
+                put("exposure_active", exposing)
+                put("exposure_seconds", seconds)
+                put("exposure_elapsed", .25)
+            })
+        })
+        assertEquals(.5f, read(1.0, false, true).activeExposureProgress(1_250_000_000)!!.fraction)
+        assertEquals(.5f, read(1.0, true, true).activeExposureProgress(1_250_000_000)!!.fraction)
+        assertNull(read(.5, false, true).activeExposureProgress())
+        assertNull(read(1.0, true, false).activeExposureProgress())
+    }
     @Test fun recordingLocksCameraUntilFinalization() {
         val recording = state().copy(snapshot = buildJsonObject {
             put("frame_capture", buildJsonObject { put("active", true); put("finishing", true) })

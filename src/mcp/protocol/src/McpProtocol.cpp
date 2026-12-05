@@ -39,6 +39,7 @@ Json settingsSchema() {
     auto schema = infer(Json::parse(c));
     auto& p = schema["properties"];
     p.erase("schema_version");
+    p["live_view_max_edge"] = range("integer", 0, 4096);
     p["language"] = enumeration({"it", "en"});
     p["save_destination"] = enumeration({"pc_only", "pc_and_camera"});
     p["crosshair_shape"] = enumeration({"cross", "gap_cross", "circle", "target", "thirds"});
@@ -159,6 +160,8 @@ Json catalog() {
     add("app_launch",
         "Report this already-running UI host. MCP is internal: never starts a second application/camera session.",
         empty, false);
+    add("plate_capture_solve", "Capture one camera image and start plate solving.",
+        object({{"fov", range("number", 0, 180)}, {"review_on_pc", type("boolean")}}));
     add("true_north_state", "Read True North demo/solve status and numeric results; no camera actions.", empty);
     add("true_north_demo",
         "Load and solve a user-provided planetarium image. The legacy degrees argument is an image index, not FOV. "
@@ -443,6 +446,8 @@ Json Protocol::invoke(const std::string& name, const Json& a) {
               "Settings patches change the UI in memory; save_settings persists. Restart to apply worker/connection "
               "settings. Camera properties require camera_set_property. Read command_status; completed acknowledges "
               "command handling, not completion of autofocus/exposure."}});
+    if (name == "plate_capture_solve")
+        return content(call("true_north", {{"action", a.value("review_on_pc", false) ? "capture_review" : "capture_plate"}, {"fov", a.value("fov", 0.)}}));
     if (name == "true_north_state") return content(call("true_north", {{"action", "state"}}));
     if (name == "true_north_demo")
         return content(

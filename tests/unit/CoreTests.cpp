@@ -319,6 +319,21 @@ TEST_F(EngineTest, SingleCaptureDoesNotRunOrModifySequencePlan) {
     engine.tick();
     EXPECT_EQ(engine.lastCapture().revision, 2);
 }
+TEST_F(EngineTest, ReportsNativeShutterProgressAndPcExposureMidpoint) {
+    camera.props = {{Property::Shutter, 0, {}, true, "1.3 s"}};
+    engine.startSingle(config);
+    engine.tick();
+    ASSERT_TRUE(engine.progress().exposureActive);
+    EXPECT_DOUBLE_EQ(engine.progress().exposureSeconds, 1.3);
+    clock.advance(700);
+    engine.tick();
+    EXPECT_DOUBLE_EQ(engine.progress().exposureElapsed, .7);
+    camera.done = true;
+    engine.tick();
+    EXPECT_FALSE(engine.progress().exposureActive);
+    ASSERT_TRUE(engine.lastCapture().exposureMidpoint.has_value());
+    EXPECT_EQ(*engine.lastCapture().exposureMidpoint, clock.utcNow() + std::chrono::milliseconds(650));
+}
 TEST_F(EngineTest, StopDuringIntervalPreventsNextShot) {
     config.sequence[0].count = 2;
     config.sequence[0].intervalSeconds = 10;

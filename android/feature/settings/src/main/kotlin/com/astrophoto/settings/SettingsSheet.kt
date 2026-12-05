@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import com.astrophoto.settings.sequence.SequencePlanEditor
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun SettingsSheet(state: RemoteState, repository: RemoteRepository, dismiss: () -> Unit, scope: SettingsScope = SettingsScope.General, connection: (() -> Unit)? = null, logs: (() -> Unit)? = null, viewerOptions: (@Composable () -> Unit)? = null, generalContent: (@Composable () -> Unit)? = null) {
+@Composable fun SettingsSheet(state: RemoteState, repository: RemoteRepository, dismiss: () -> Unit, scope: SettingsScope = SettingsScope.General, connection: (() -> Unit)? = null, logs: (() -> Unit)? = null, viewerOptions: (@Composable () -> Unit)? = null, generalContent: (@Composable () -> Unit)? = null, modeContent: (@Composable () -> Unit)? = null, statusContent: (@Composable () -> Unit)? = null) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf(state.settings) }
     var baseline by remember { mutableStateOf(state.settings) }
@@ -23,9 +23,10 @@ import com.astrophoto.settings.sequence.SequencePlanEditor
     LaunchedEffect(state.settings) { if (draft == baseline) { draft = state.settings; baseline = state.settings } }
     LaunchedEffect(state.busy, state.settings, state.error) { if (applying && !state.busy) { if (state.error == null) { draft = state.settings; baseline = state.settings }; applying = false } }
     var uiDraft by remember { mutableStateOf(JsonObject(emptyMap())) }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false), containerColor = MaterialTheme.colorScheme.surface) {
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.76f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(scope.title, style = MaterialTheme.typography.titleLarge)
+            statusContent?.invoke()
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("${if (scope == SettingsScope.General) "General" else "Parameters"}", "Advanced", "Tools").forEachIndexed { i, label -> SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) } }
             }
@@ -38,7 +39,8 @@ import com.astrophoto.settings.sequence.SequencePlanEditor
                         }
                         if (viewerOptions != null) Section("Preview on this phone") { viewerOptions() }
                         if (scope == SettingsScope.General) generalContent?.invoke()
-                        if (scope.cameraControls && scope != SettingsScope.Sequence) CameraControlSections(state, repository)
+                        modeContent?.invoke()
+
                         if (scope.primaryKeys.any { draft.containsKey(it) }) Section(if (scope == SettingsScope.General) "Application and files on PC" else "Capture parameters") {
                             scope.primaryKeys.forEach { key ->
                                 draft[key]?.let { value -> key(key) {
@@ -49,7 +51,15 @@ import com.astrophoto.settings.sequence.SequencePlanEditor
                                 } }
                             }
                         }
-                        if (scope == SettingsScope.Sequence) CameraControlSections(state, repository)
+                        if (scope.cameraControls) {
+                            if (scope in listOf(SettingsScope.CaptureArea, SettingsScope.Focus, SettingsScope.Stack)) {
+                                var showCamera by remember { mutableStateOf(false) }
+                                TextButton(onClick = { showCamera = !showCamera }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (showCamera) "− Camera controls" else "+ Camera controls")
+                                }
+                                if (showCamera) CameraControlSections(state, repository)
+                            } else CameraControlSections(state, repository)
+                        }
                     }
                     1 -> {
                         Text("Changes apply to the PC. Save preferences to retain them after restarting AstroPhoto.", style = MaterialTheme.typography.bodySmall)

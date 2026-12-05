@@ -11,6 +11,7 @@ struct Image {
     std::vector<float> samples;
 };
 bool isFits(const std::filesystem::path&);
+std::map<std::string, std::string> readMetadata(const std::filesystem::path&);
 Image read(const std::filesystem::path&, std::size_t memoryBytes);
 void writeRaw16(const std::filesystem::path&, int width, int height, const std::vector<std::uint8_t>& littleEndian,
                 const std::map<std::string, std::string>& metadata, int channels = 1);

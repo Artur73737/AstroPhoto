@@ -83,6 +83,8 @@ PlateSolution solvePlate(const std::filesystem::path& fits, const StackOptions& 
         command += L" -d " + quote(std::filesystem::absolute(pathFromUtf8(options.solverDatabase)).wstring());
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESHOWWINDOW;
+    startup.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                         executable.parent_path().c_str(), &startup, &process))

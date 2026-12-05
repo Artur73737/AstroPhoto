@@ -11,6 +11,26 @@ namespace astro {
 std::filesystem::path pathFromUtf8(const std::string& value) {
     return std::filesystem::path(std::u8string(value.begin(), value.end()));
 }
+double shutterSeconds(const std::string& s) {
+    auto end = s.find(" s");
+    if (end == std::string::npos) throw CameraError("Select a timed shutter or Bulb before live stacking");
+    auto value = s.substr(0, end);
+    std::size_t used{};
+    auto slash = value.find('/');
+    double t{};
+    if (slash != std::string::npos) {
+        auto n = std::stod(value.substr(0, slash), &used);
+        if (used != slash) throw CameraError("Invalid shutter duration");
+        auto den = std::stod(value.substr(slash + 1), &used);
+        if (used != value.size() - slash - 1 || den <= 0) throw CameraError("Invalid shutter duration");
+        t = n / den;
+    } else {
+        t = std::stod(value, &used);
+        if (used != value.size()) throw CameraError("Invalid shutter duration");
+    }
+    if (!std::isfinite(t) || t <= 0 || t > 86400) throw CameraError("Invalid shutter duration");
+    return t;
+}
 std::string propertyName(Property p) {
     switch (p) {
         case Property::Gain:

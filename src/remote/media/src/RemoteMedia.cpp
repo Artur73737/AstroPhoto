@@ -5,6 +5,7 @@
 #include <astro/remote/media/RemoteMedia.hpp>
 #include <astro/imaging/preview/live/LiveViewPreview.hpp>
 #include <algorithm>
+#include <cstdint>
 #include <stdexcept>
 namespace astro::remote {
 using Microsoft::WRL::ComPtr;
@@ -13,7 +14,7 @@ void check(HRESULT result) {
     if (FAILED(result)) throw std::runtime_error("Remote JPEG encoding failed");
 }
 }  // namespace
-std::string previewJpeg(PreviewPixels pixels) {
+std::string previewJpeg(PreviewPixels pixels, int maxEdge) {
     if (pixels.width < 1 || pixels.height < 1 || pixels.rgba.size() != std::size_t(pixels.width) * pixels.height * 4)
         throw std::runtime_error("Invalid preview pixels");
     check(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -25,9 +26,10 @@ std::string previewJpeg(PreviewPixels pixels) {
     ComPtr<IWICBitmap> bitmap;
     check(factory->CreateBitmapFromMemory(pixels.width, pixels.height, GUID_WICPixelFormat32bppRGBA, pixels.width * 4,
                                           static_cast<UINT>(pixels.rgba.size()), pixels.rgba.data(), &bitmap));
-    const double scale = std::min(1., 1024. / std::max(pixels.width, pixels.height));
-    const UINT width = std::max(1, static_cast<int>(pixels.width * scale)),
-               height = std::max(1, static_cast<int>(pixels.height * scale));
+    const int sourceEdge = std::max(pixels.width, pixels.height);
+    const int edge = std::clamp(maxEdge, 1, sourceEdge);
+    const UINT width = static_cast<UINT>(std::max<std::int64_t>(1, std::int64_t(pixels.width) * edge / sourceEdge));
+    const UINT height = static_cast<UINT>(std::max<std::int64_t>(1, std::int64_t(pixels.height) * edge / sourceEdge));
     ComPtr<IWICBitmapScaler> scaler;
     check(factory->CreateBitmapScaler(&scaler));
     check(scaler->Initialize(bitmap.Get(), width, height, WICBitmapInterpolationModeFant));
@@ -67,13 +69,13 @@ std::string previewJpeg(PreviewPixels pixels) {
     if (read != result.size()) throw std::runtime_error("Incomplete JPEG stream");
     return result;
 }
-std::string cameraJpeg(const std::string& jpeg, const LiveFrame& frame) {
+std::string cameraJpeg(const std::string& jpeg, const LiveFrame& frame, int maxEdge) {
     if (jpeg.empty() || jpeg.size() > 8 * 1024 * 1024) throw std::runtime_error("No valid Live View JPEG available");
     check(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     struct Com {
         ~Com() { CoUninitialize(); }
     } com;
     std::vector<std::uint8_t> bytes(jpeg.begin(), jpeg.end());
-    return previewJpeg(prepareLiveViewPreview(decodeImage(bytes), frame));
+    return previewJpeg(prepareLiveViewPreview(decodeImage(bytes), frame), maxEdge);
 }
 }  // namespace astro::remote

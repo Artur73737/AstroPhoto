@@ -12,10 +12,10 @@ Android. Cameras and image files stay on the PC.
 
 | Platform | Package |
 | --- | --- |
-| Windows 10/11 x64 | [AstroPhoto 0.10.8 MSI](https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.8/AstroPhoto-0.10.8-x64.msi) |
-| Android 8.0+ | [AstroPhoto Remote 0.4.7 APK](https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.8/AstroPhotoRemote-0.4.7.apk) |
+| Windows 10/11 x64 | [AstroPhoto 0.10.9 MSI](https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhoto-0.10.9-x64.msi) |
+| Android 8.0+ | [AstroPhoto Remote 0.4.8 APK](https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhotoRemote-0.4.8.apk) |
 
-[Release notes, dependencies and SHA-256 checksums](https://github.com/Artur73737/AstroPhoto/releases/tag/v0.10.8)
+[Release notes, dependencies and SHA-256 checksums](https://github.com/Artur73737/AstroPhoto/releases/tag/v0.10.9)
 accompany both packages. Windows and Android versions are independent.
 
 The MSI installs **AstroController.exe**, Canon/ZWO runtimes, the ZWO driver,
@@ -113,7 +113,7 @@ vendor SDK dependencies. Android requires JDK 17 and Android SDK/build tools 35.
 
 ```powershell
 ./scripts/build.ps1 -WithEDSDK -Configuration Release
-./scripts/package-release.ps1 -BuildDirectory out/build -Version 0.10.8
+./scripts/package-release.ps1 -BuildDirectory out/build -Version 0.10.9
 ./scripts/package-android.ps1
 ```
 

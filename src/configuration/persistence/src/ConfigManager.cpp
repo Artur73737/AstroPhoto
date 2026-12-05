@@ -1,6 +1,7 @@
 #include <astro/configuration/persistence/ConfigManager.hpp>
 #include <astro/cameras/models/registry/CameraModule.hpp>
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <fstream>
 #ifdef _WIN32
 #define NOMINMAX
@@ -52,6 +53,7 @@ Config ConfigManager::fromJson(const std::string& text) {
              "live_stack",
              "schema_version",
              "turbo_live_stream",
+             "live_view_max_edge",
              "camera_module",
              "output_directory",
              "session_name",
@@ -149,6 +151,7 @@ Config ConfigManager::fromJson(const std::string& text) {
     c.windowHeight = integer(j.at("window_height"));
     c.maxLogEntries = integer(j.at("max_log_entries"));
     c.turboLiveStream = j.value("turbo_live_stream", false);
+    c.liveViewMaxEdge = std::clamp(j.value("live_view_max_edge", 0), 0, 4096);
     c.uiScale = j.value("ui_scale", 1.0f);
     c.lightTheme = j.value("light_theme", false);
     c.nightTheme = j.value("night_theme", false);
@@ -387,6 +390,7 @@ std::string ConfigManager::toJson(const Config& c) {
     j["light_theme"] = c.lightTheme;
     j["night_theme"] = c.nightTheme;
     j["turbo_live_stream"] = c.turboLiveStream;
+    j["live_view_max_edge"] = c.liveViewMaxEdge;
     j["ui_scale"] = c.uiScale;
     j["native_apply_on_release"] = c.nativeApplyOnRelease;
     j["zwo_recording"] = {{"frames", c.recording.frames},

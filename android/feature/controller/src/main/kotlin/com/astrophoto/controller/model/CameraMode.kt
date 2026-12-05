@@ -14,7 +14,7 @@ enum class CameraMode(val title: String) {
 fun resolveMode(state: RemoteState, requested: CameraMode): CameraMode = when {
     state.frameRecordingActive -> CameraMode.Capture
     state.snapshot.obj("live_stack").flag("active") -> CameraMode.Stack
-    state.captureActive -> if (requested == CameraMode.Photo && !state.isZwo) CameraMode.Photo else CameraMode.Sequence
+    state.captureActive -> if (state.isZwo) CameraMode.Capture else if (requested == CameraMode.Photo) CameraMode.Photo else CameraMode.Sequence
     state.snapshot.obj("autofocus").flag("active") || state.snapshot.obj("point_autofocus").flag("active") -> CameraMode.Focus
     requested in CameraMode.available(state.isZwo) -> requested
     state.isZwo -> CameraMode.Capture

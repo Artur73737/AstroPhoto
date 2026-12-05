@@ -8,6 +8,17 @@ bundled under one GitHub release tag.
 
 ## [Unreleased]
 
+## [0.10.9] - 2026-12-05
+
+- Windows can capture a scientific ZWO still for plate solving. Capture and solve
+  downloads the photo before opening the review dialog. Plate solutions show
+  the field centre and celestial directions on the image.
+- The solve dialog checks inputs before starting, uses exposure UTC when
+  available, and accepts a Windows location reading or decimal coordinates.
+- Android Remote 0.4.8 puts mode settings in a single sheet and adds remote
+  plate solving, acquisition progress, independent Live View resolution,
+  pinch zoom, and preview-only rotation.
+
 ## [0.10.6] - 2026-11-23
 
 - Android 0.4.5 adds a dedicated modular ZWO Capture screen with frame/time

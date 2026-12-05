@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import com.astrophoto.designsystem.ZoomablePreviewImage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
@@ -19,10 +21,10 @@ import com.astrophoto.protocol.*
 import kotlinx.serialization.json.*
 import java.util.Locale
 
-@Composable fun StackPreview(state: RemoteState, modifier: Modifier = Modifier) {
+@Composable fun StackPreview(state: RemoteState, modifier: Modifier = Modifier, rotation: Int = 0) {
     val stack = state.snapshot.obj("live_stack")
-    Box(modifier.fillMaxWidth().background(Color.Black)) {
-        state.stackImage?.let { Image(it.asImageBitmap(), "Accumulated RAW stack", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+    Box(modifier.fillMaxWidth().clipToBounds().background(Color.Black)) {
+        state.stackImage?.let { ZoomablePreviewImage(it.asImageBitmap(), "Accumulated RAW stack", Modifier.fillMaxSize(), rotation) }
             ?: Text("The accumulated image appears after the first accepted RAW frame.", Modifier.align(Alignment.Center).padding(24.dp), color = Color.White)
         Column(Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = .8f)).padding(8.dp)) {
             val target = stack.text("target", "0")
@@ -43,11 +45,18 @@ import java.util.Locale
         Text("RAW live stacking", style = MaterialTheme.typography.titleMedium)
         Text(String.format(Locale.US, "Frame HFD %.2f / FWHM %.2f px", stack.text("hfd", "0").toDoubleOrNull() ?: 0.0, stack.text("fwhm", "0").toDoubleOrNull() ?: 0.0), style = MaterialTheme.typography.labelSmall)
         Text(stack.text("detail", "Uses current PC camera settings. RAW, M and fixed ISO required."), style = MaterialTheme.typography.bodySmall)
-        val exposure = stack.text("exposure_seconds").toFloatOrNull() ?: 0f
-        val elapsed = stack.text("exposure_elapsed").toFloatOrNull() ?: 0f
-        if (active && exposure > .25f) {
-            LinearProgressIndicator(progress = { if (stack.text("phase") == "exposing") (elapsed / exposure).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth())
-            Text(String.format(Locale.US, "%.1f / %.1f s · %s", elapsed, exposure, stack.text("phase")), style = MaterialTheme.typography.labelSmall)
+        if (active) {
+            val target = stack.text("target").toIntOrNull() ?: 0
+            val captured = stack.text("captured").toIntOrNull() ?: 0
+            val exposure = state.activeExposureProgress()
+            if (exposure != null) {
+                LinearProgressIndicator(progress = { exposure.fraction }, modifier = Modifier.fillMaxWidth())
+                Text(String.format(Locale.US, "Exposure %.1f / %.1f s", exposure.elapsed.coerceAtMost(exposure.seconds),
+                    exposure.seconds), style = MaterialTheme.typography.labelSmall)
+            } else if (target > 0) {
+                LinearProgressIndicator(progress = { (captured.toFloat() / target).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth())
+            } else LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalButton(onClick = { repository.command("stack_control", buildJsonObject { put("action", "start") }) }, enabled = state.canChangeCamera && (state.snapshot.flag("connected") || options.text("source_directory").isNotBlank())) { Text("Start stack") }

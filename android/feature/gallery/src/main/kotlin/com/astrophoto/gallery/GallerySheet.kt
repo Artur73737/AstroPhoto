@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import com.astrophoto.designsystem.ZoomablePreviewImage
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -18,7 +20,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun GallerySheet(repository: RemoteRepository, dismiss: () -> Unit) {
+@Composable fun GallerySheet(repository: RemoteRepository, dismiss: () -> Unit, rotation: Int = 0) {
     var files by remember { mutableStateOf(JsonArray(emptyList())) }
     var image by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -34,7 +36,9 @@ import kotlinx.serialization.json.*
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             image?.let { bitmap ->
                 Text(selected, style = MaterialTheme.typography.labelMedium)
-                Image(bitmap.asImageBitmap(), selected, Modifier.fillMaxWidth().weight(1f), contentScale = ContentScale.Fit)
+                key(selected) {
+                    ZoomablePreviewImage(bitmap.asImageBitmap(), selected, Modifier.fillMaxWidth().weight(1f), rotation)
+                }
                 TextButton(onClick = { image = null }) { Text("Back to files") }
             } ?: LazyColumn(Modifier.weight(1f)) {
                 if (files.isEmpty() && !loading) item { Text("No supported photos in the PC output folder.") }

@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -35,7 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.Locale
 
-@Composable fun LivePreview(state: RemoteState, repository: RemoteRepository, mode: String, showCapture: Boolean, showHistogram: Boolean, onPair: () -> Unit, modifier: Modifier = Modifier, showGrid: Boolean = true) {
+@Composable fun LivePreview(state: RemoteState, repository: RemoteRepository, mode: String, showCapture: Boolean, showHistogram: Boolean, onPair: () -> Unit, modifier: Modifier = Modifier, showGrid: Boolean = true, rotation: Int = 0) {
     val captureView = showCapture && !state.isZwo
     val connected = state.snapshot.flag("connected")
     val live = state.snapshot.flag("live_view")
@@ -46,10 +47,15 @@ import java.util.Locale
             Box(modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0B1012)), contentAlignment = Alignment.Center) {
                 val image = if (captureView) state.thumbnail else state.image
                 if (image != null) {
-                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
                         val ratio = image.width.toFloat() / image.height
-                        val width = minOf(maxWidth, maxHeight * ratio); val height = width / ratio
-                        Box(Modifier.size(width, height).pointerInput(mode, state.authenticated, captureView, autoPoint, state.ui.flag("select_focus"), state.busy, afBusy, live, captureBusy, state.snapshot.obj("frame").text("zoom"), state.snapshot.obj("lens").text("state")) {
+                        val swapped = rotation % 180 != 0
+                        val availableWidth = if (swapped) maxHeight else maxWidth
+                        val availableHeight = if (swapped) maxWidth else maxHeight
+                        val width = minOf(availableWidth, availableHeight * ratio)
+                        val height = width / ratio
+                        key(captureView) {
+                        Box(Modifier.requiredSize(width, height).pinchPreview(rotation).pointerInput(mode, state.authenticated, captureView, autoPoint, state.ui.flag("select_focus"), state.busy, afBusy, live, captureBusy, state.snapshot.obj("frame").text("zoom"), state.snapshot.obj("lens").text("state")) {
                             detectTapGestures { point -> if (mode == "Focus" && state.authenticated && !captureView && live && !afBusy && !captureBusy && !state.busy && (autoPoint || state.ui.flag("select_focus"))) {
                                 if(autoPoint) {
                                     if(state.snapshot.obj("frame").text("zoom") == "1" && state.snapshot.obj("lens").text("state") == "ready") repository.command("point_focus_control", buildJsonObject {
@@ -59,7 +65,7 @@ import java.util.Locale
                                 put("patch", buildJsonObject { put("select_focus", true); put("focus_target", buildJsonObject { put("enabled", true); put("u", (point.x / size.width).coerceIn(0f, 1f)); put("v", (point.y / size.height).coerceIn(0f, 1f)) }) })
                             }) } }
                         }) {
-                            Image(image.asImageBitmap(), if (captureView) "Last photo saved on PC" else "Camera sensor stream", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                            Image(image.asImageBitmap(), if (captureView) "Last photo saved on PC" else if (state.isZwo) "Camera sensor stream" else "Canon Live View", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                             Canvas(Modifier.fillMaxSize()) {
                                 if (showGrid) for (fraction in listOf(1f / 3, 2f / 3)) {
                                     drawLine(Color.White.copy(alpha = .3f), Offset(size.width * fraction, 0f), Offset(size.width * fraction, size.height), 1f)
@@ -72,12 +78,13 @@ import java.util.Locale
                                     else drawCircle(AstroCyan, 28.dp.toPx(), Offset(u * size.width, v * size.height), style = Stroke(1.dp.toPx()))
                                 }
                             }
-                            if (showHistogram) HistogramOverlay(if (captureView) state.captureAnalysis else state.analysis, Modifier.align(Alignment.TopEnd).padding(8.dp).size(112.dp, 64.dp))
-                            if (mode == "Focus" && !captureView && (autoPoint || state.ui.flag("select_focus"))) {
-                                val reading = state.analysis.obj("focus")
-                                val text = if(autoPoint) pointAf.text("detail").ifEmpty { "Tap a point for camera autofocus · 1×" } else if (reading.flag("valid")) "Point ${reading.text("score")} · Best ${reading.text("best")}\n${if (reading.flag("near_best")) "Near measured best" else "Turn the focus ring to compare"}" else "Tap a point to measure focus"
-                                Text(text, style = MaterialTheme.typography.labelSmall, color = if(autoPoint && pointAf.text("phase") == "complete") Color(0xFF70EEA0) else AstroCyan, modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, bottom = 72.dp).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(8.dp)).padding(8.dp))
-                            }
+                        }
+                        }
+                        if (showHistogram) HistogramOverlay(if (captureView) state.captureAnalysis else state.analysis, Modifier.align(Alignment.TopEnd).padding(8.dp).size(112.dp, 64.dp))
+                        if (mode == "Focus" && !captureView && (autoPoint || state.ui.flag("select_focus"))) {
+                            val reading = state.analysis.obj("focus")
+                            val text = if(autoPoint) pointAf.text("detail").ifEmpty { "Tap a point for camera autofocus · 1×" } else if (reading.flag("valid")) "Point ${reading.text("score")} · Best ${reading.text("best")}\n${if (reading.flag("near_best")) "Near measured best" else "Turn the focus ring to compare"}" else "Tap a point to measure focus"
+                            Text(text, style = MaterialTheme.typography.labelSmall, color = if(autoPoint && pointAf.text("phase") == "complete") Color(0xFF70EEA0) else AstroCyan, modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, bottom = 72.dp).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(8.dp)).padding(8.dp))
                         }
                     }
                 } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {

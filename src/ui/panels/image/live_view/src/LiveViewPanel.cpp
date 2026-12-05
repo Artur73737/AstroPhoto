@@ -12,9 +12,19 @@ using namespace widgets;
 void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Preview stack) {
     const bool asi = s.cameraModule.id == "zwo_asi";
     if (asi) viewLive_ = true;
+    const int edges[] = {0, 640, 1024, 1600, 2048};
+    const char* labels[] = {"Native", "640 px", "1024 px", "1600 px", "2048 px"};
+    const auto edgeLabel = config_.liveViewMaxEdge ? std::to_string(config_.liveViewMaxEdge) + " px" : "Native";
+    ImGui::SetNextItemWidth(130);
+    if (ImGui::BeginCombo("Live View resolution", edgeLabel.c_str())) {
+        for (int i = 0; i < 5; ++i)
+            if (ImGui::Selectable(labels[i], config_.liveViewMaxEdge == edges[i]))
+                config_.liveViewMaxEdge = edges[i];
+        ImGui::EndCombo();
+    }
 #ifdef ASTRO_WITH_ZWO
 
-    ImGui::Checkbox("True North compass", &viewZwo_);
+    ImGui::Checkbox("Plate solve / True North", &viewZwo_);
     if (viewZwo_) {
         bindNorthCamera(mailbox_, config_);
         zwoNorthWorkspace();

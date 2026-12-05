@@ -59,12 +59,14 @@ void SequenceEngine::fail(const std::string& message) {
             detail += e.what();
         }
     }
+    progress_.exposureActive = false;
     progress_.state = SequenceState::Error;
     progress_.detail = detail;
     log_("Error", detail);
 }
 void SequenceEngine::stop() {
     if (!active() && !captureStarted_) return;
+    progress_.exposureActive = false;
     progress_.state = SequenceState::Stopping;
     try {
         if (captureStarted_) camera_.abortCapture();
@@ -93,11 +95,19 @@ void SequenceEngine::tick() {
             if (available <= config_.reserveBytes) throw std::runtime_error("Spazio disco insufficiente");
             for (const auto& [p, v] : item.settings)
                 camera_.set(p, v);
+            progress_.exposureSeconds = item.bulb ? item.exposureSeconds : 0.;
             for (const auto& p : camera_.properties())
-                if (p.id == Property::ExposureMicroseconds) {
+                if (p.id == Property::Shutter && !item.bulb) {
+                    try {
+                        progress_.exposureSeconds = shutterSeconds(p.currentLabel);
+                    } catch (const std::exception&) {
+                        progress_.exposureSeconds = 0.;
+                    }
+                } else if (p.id == Property::ExposureMicroseconds) {
                     if (p.currentLabel == "Auto" || p.value == 0)
                         throw CameraError("Fixed native exposure required for timed capture");
                     item.exposureSeconds = p.value / 1000000.;
+                    progress_.exposureSeconds = item.exposureSeconds;
                 }
             deadline_ = std::max(nextCaptureAt_,
                                  now + std::chrono::duration_cast<SteadyTime::duration>(
@@ -119,22 +129,33 @@ void SequenceEngine::tick() {
         if (phase_ == Phase::Capture) {
             // Never automatically repeat a shutter command: completion can be ambiguous.
             captureStarted_ = true;
+            exposureStarted_ = clock_.steadyNow();
+            exposureUtc_ = clock_.utcNow();
             camera_.beginCapture(item, organizer_.stem(config_, item, ++counter_));
+            progress_.exposureElapsed = 0.;
+            progress_.exposureActive = true;
             deadline_ = now + std::chrono::duration_cast<SteadyTime::duration>(
                                   std::chrono::duration<double>(item.exposureSeconds + config_.downloadTimeoutSeconds));
             phase_ = Phase::Download;
             progress_.detail = "Esposizione / download";
         }
         if (phase_ == Phase::Download) {
+            progress_.exposureElapsed = std::max(0., std::chrono::duration<double>(now - exposureStarted_).count());
             auto result = camera_.pollCapture();
             if (result.complete) {
                 if (result.files.empty()) throw CameraError("Trasferimento senza file");
                 captureStarted_ = false;
+                progress_.exposureActive = false;
                 ++progress_.completed;
                 ++shotInRow_;
                 ++lastCapture_.revision;
                 lastCapture_.type = item.type;
                 lastCapture_.files = result.files;
+                lastCapture_.exposureMidpoint.reset();
+                if (progress_.exposureSeconds > 0)
+                    lastCapture_.exposureMidpoint = exposureUtc_ +
+                        std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                            std::chrono::duration<double>(progress_.exposureSeconds / 2));
                 nextCaptureAt_ = now + std::chrono::duration_cast<SteadyTime::duration>(
                                            std::chrono::duration<double>(item.intervalSeconds));
                 for (const auto& path : result.files)

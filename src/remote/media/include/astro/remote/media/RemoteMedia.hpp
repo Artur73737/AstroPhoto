@@ -3,6 +3,6 @@
 #include <string>
 namespace astro::remote {
 // Bounded JPEG previews; never transmit full-resolution camera files.
-std::string previewJpeg(PreviewPixels pixels);
-std::string cameraJpeg(const std::string& jpeg, const LiveFrame& frame = {});
+std::string previewJpeg(PreviewPixels pixels, int maxEdge = 1024);
+std::string cameraJpeg(const std::string& jpeg, const LiveFrame& frame = {}, int maxEdge = 1024);
 }  // namespace astro::remote

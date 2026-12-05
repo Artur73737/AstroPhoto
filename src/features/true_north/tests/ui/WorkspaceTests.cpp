@@ -1,5 +1,6 @@
 #include <astro/features/true_north/workspace/ZwoWorkspace.hpp>
 #include <imgui.h>
+#include <astro/core/domain/Core.hpp>
 #include <astro/features/true_north/astrometry/PolarSolve.hpp>
 #include <astro/features/true_north/astronomy/TrueNorth.hpp>
 #include <gtest/gtest.h>
@@ -71,4 +72,38 @@ TEST(PolarRecovery, SuppliedFieldsSolveFromFreshOriginalPixelsAndCatalogue) {
         auto pole=astro::north::pixelAt(w,{0,90});ASSERT_TRUE(pole);EXPECT_GT(pole->x,1);EXPECT_LT(pole->x,solution.width);EXPECT_GT(pole->y,1);EXPECT_LT(pole->y,solution.height);
         std::cout<<name<<" FOV="<<fov[0]<<" x "<<fov[1]<<" J2000 pole="<<pole->x<<","<<pole->y<<" "<<solution.detail<<'\n';
     }
+}
+
+
+TEST(ZwoWorkspace, PlateCaptureRequestsOneScientificAsiExposureAndSurfacesFailure) {
+    using namespace astro;
+    static Mailbox mailbox;
+    Snapshot snapshot;
+    snapshot.connected = true;
+    snapshot.cameraModule.id = "zwo_asi";
+    mailbox.publish(snapshot);
+    Config config;
+    config.saveDestination = SaveDestination::PcAndCamera;
+    config.singleCapture.bulb = true;
+    config.singleCapture.type = FrameType::Dark;
+    ui::bindNorthCamera(mailbox, config);
+
+    using Json = nlohmann::json;
+    const auto status = Json::parse(ui::zwoNorthControl(R"({"action":"capture_plate","fov":3})"));
+    EXPECT_TRUE(status.at("busy").get<bool>());
+    const auto commands = mailbox.take();
+    ASSERT_EQ(commands.size(), 1);
+    const auto& command = commands.front();
+    EXPECT_EQ(command.action, Action::CaptureSingle);
+    EXPECT_EQ(command.config.singleCapture.count, 1);
+    EXPECT_TRUE(command.config.singleCapture.scientificRaw);
+    EXPECT_FALSE(command.config.singleCapture.bulb);
+    EXPECT_EQ(command.config.singleCapture.type, FrameType::Light);
+    EXPECT_EQ(command.config.saveDestination, SaveDestination::PcOnly);
+
+    mailbox.complete(command.id, "Exposure failed");
+    ui::updateNorthCapture();
+    const auto result = Json::parse(ui::zwoNorthControl(R"({"action":"state"})"));
+    EXPECT_FALSE(result.at("busy").get<bool>());
+    EXPECT_EQ(result.at("message"), "Exposure failed");
 }

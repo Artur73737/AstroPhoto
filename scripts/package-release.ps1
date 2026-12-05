@@ -1,18 +1,20 @@
-param([string]$BuildDirectory='out/build', [string]$Version='0.10.8')
+param([string]$BuildDirectory='out/build', [string]$Version='0.10.9', [switch]$Isolated)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $build=Join-Path $root "$BuildDirectory/Release"
 $out=Join-Path $root 'out'
-$stage=Join-Path $out 'package/payload'
-$release=Join-Path $out 'Release'
-$work=Join-Path $out 'package'
-$wix=Join-Path $root 'external/wix'
 if($Version -notmatch '^\d+\.\d+\.\d+$'){throw 'Version must be major.minor.patch'}
+$workName=if($Isolated){'package-'+$Version}else{'package'}
+$releaseName=if($Isolated){'Release-'+$Version}else{'Release'}
+$work=Join-Path $out $workName
+$stage=Join-Path $work 'payload'
+$release=Join-Path $out $releaseName
+$wix=Join-Path $root 'external/wix'
 if(!(Test-Path -LiteralPath "$build/AstroController.exe")){throw 'Build Release with EDSDK first'}
 if((Get-Item -LiteralPath "$build/AstroController.exe").VersionInfo.ProductVersion -ne $Version){throw 'Executable and installer versions differ; rebuild Release first'}
 if(Test-Path -LiteralPath $stage){
     $resolved=(Resolve-Path -LiteralPath $stage).Path
-    if($resolved -ne [IO.Path]::GetFullPath((Join-Path $root 'out/package/payload'))){throw 'Invalid staging path'}
+    if($resolved -ne [IO.Path]::GetFullPath((Join-Path $out "$workName/payload"))){throw 'Invalid staging path'}
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 New-Item -ItemType Directory -Force $stage,$release,$work,$wix | Out-Null
@@ -181,7 +183,7 @@ $msi=Join-Path $out "AstroPhoto-$Version-x64.msi"
 & "$wix/light.exe" -nologo -sice:ICE91 -ext WixUIExtension -pdbout "$work/AstroPhoto.wixpdb" -out $msi "$work/AstroPhoto.wixobj"
 if($LASTEXITCODE -ne 0){throw 'MSI link/validation failed'}
 if(Test-Path -LiteralPath $release){
-    if((Resolve-Path -LiteralPath $release).Path -ne [IO.Path]::GetFullPath((Join-Path $root 'out/Release'))){throw 'Invalid portable staging path'}
+    if((Resolve-Path -LiteralPath $release).Path -ne [IO.Path]::GetFullPath((Join-Path $out $releaseName))){throw 'Invalid portable staging path'}
     $preserved=[IO.Path]::GetFullPath((Join-Path $out ('preserved/portable-'+[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfff'))))
     if(!$preserved.StartsWith([IO.Path]::GetFullPath($out)+[IO.Path]::DirectorySeparatorChar)){throw 'Invalid portable backup path'}
     New-Item -ItemType Directory -Force (Split-Path -Parent $preserved)|Out-Null

@@ -16,3 +16,19 @@ fun RemoteState.streamExposureProgress(nowNanos: Long = System.nanoTime()): Expo
     if (!base.isFinite()) return null
     return ExposureProgress(seconds, base.coerceAtLeast(0.0) + (nowNanos - snapshotSampleNanos).coerceAtLeast(0) / 1e9)
 }
+
+
+/** Live View, individual captures and stacking share one progress display. */
+fun RemoteState.activeExposureProgress(nowNanos: Long = System.nanoTime()): ExposureProgress? {
+    val stack = snapshot.obj("live_stack")
+    val shot = snapshot.obj("sequence")
+    val reading = when {
+        stack.flag("active") -> stack.takeIf { it.text("phase") == "exposing" }
+        captureActive -> shot.takeIf { it.flag("exposure_active") }
+        else -> return streamExposureProgress(nowNanos)?.takeIf { it.seconds > .5 }
+    } ?: return null
+    val seconds = reading.text("exposure_seconds").toDoubleOrNull()?.takeIf { it.isFinite() && it > .5 }
+        ?: return null
+    val elapsed = reading.text("exposure_elapsed").toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+    return ExposureProgress(seconds, elapsed + (nowNanos - snapshotSampleNanos).coerceAtLeast(0) / 1e9)
+}

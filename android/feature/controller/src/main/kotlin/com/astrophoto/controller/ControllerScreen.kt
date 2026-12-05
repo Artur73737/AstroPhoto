@@ -12,13 +12,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrophoto.connection.ConnectionSheet
 import com.astrophoto.controller.chrome.*
 import com.astrophoto.controller.model.*
-import com.astrophoto.controller.sheets.ModeSettingsSheet
 import com.astrophoto.gallery.GallerySheet
 import com.astrophoto.liveview.LivePreview
 import com.astrophoto.livestack.*
@@ -28,7 +29,7 @@ import com.astrophoto.settings.*
 import com.astrophoto.zwocapture.ZwoCaptureControls
 import kotlinx.serialization.json.*
 
-private enum class CameraSheet { None, General, Mode, Camera, FocusParameters, Connection, Gallery, Logs }
+private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs }
 
 @Composable fun ControllerScreen(repository: RemoteRepository, generalExtras: (@Composable () -> Unit)? = null) {
     val state by repository.state.collectAsStateWithLifecycle()
@@ -37,6 +38,13 @@ private enum class CameraSheet { None, General, Mode, Camera, FocusParameters, C
     var showCapture by rememberSaveable { mutableStateOf(false) }
     var showHistogram by rememberSaveable { mutableStateOf(true) }
     var showGrid by rememberSaveable { mutableStateOf(true) }
+    var previewRotation by rememberSaveable { mutableIntStateOf(0) }
+    var previewEdge by rememberSaveable { mutableIntStateOf(1024) }
+    LaunchedEffect(previewEdge) { repository.previewResolution(previewEdge) }
+    val resolutionControl: @Composable () -> Unit = {
+        val choices = listOf(640, 1024, 1600, 2048).map { "$it px" }
+        Choice("Live View resolution", "$previewEdge px", choices) { previewEdge = it.substringBefore(' ').toInt() }
+    }
     val mode = resolveMode(state, CameraMode.entries.firstOrNull { it.name == requested } ?: CameraMode.Photo)
     val action = shutterAction(state, mode)
     val connected = state.snapshot.flag("connected")
@@ -69,13 +77,19 @@ private enum class CameraSheet { None, General, Mode, Camera, FocusParameters, C
                             Text(cameraReadout(state), color = Color.LightGray, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    IconButton(
+                        onClick = { previewRotation = (previewRotation + 90) % 360 },
+                        modifier = Modifier.semantics { stateDescription = "Preview rotation ${previewRotation} degrees" }
+                    ) {
+                        Icon(Icons.Outlined.RotateRight, "Rotate preview 90 degrees", tint = Color.LightGray)
+                    }
                     IconButton(onClick = { sheet = CameraSheet.Logs }, enabled = state.authenticated) { Icon(Icons.AutoMirrored.Outlined.Notes, "Session log", tint = Color.LightGray) }
                 }
             },
             preview = { modifier ->
                 Box(modifier) {
-                    if (mode == CameraMode.Stack) StackPreview(state, Modifier.fillMaxSize())
-                    else LivePreview(state, repository, mode.title, showCapture && !state.isZwo && mode == CameraMode.Photo, showHistogram, { sheet = CameraSheet.Connection }, Modifier.fillMaxSize(), showGrid)
+                    if (mode == CameraMode.Stack) StackPreview(state, Modifier.fillMaxSize(), previewRotation)
+                    else LivePreview(state, repository, mode.title, showCapture && !state.isZwo && mode == CameraMode.Photo, showHistogram, { sheet = CameraSheet.Connection }, Modifier.fillMaxSize(), showGrid, previewRotation)
                     state.error?.let { error ->
                         Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp).background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(error, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
@@ -107,30 +121,46 @@ private enum class CameraSheet { None, General, Mode, Camera, FocusParameters, C
     when (sheet) {
         CameraSheet.None -> Unit
         CameraSheet.General -> SettingsSheet(state, repository, dismiss, connection = { sheet = CameraSheet.Connection }, logs = { sheet = CameraSheet.Logs }, generalContent = generalExtras, viewerOptions = {
+            resolutionControl()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Histogram", Modifier.padding(top = 12.dp)); Switch(showHistogram, { showHistogram = it }) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Composition grid", Modifier.padding(top = 12.dp)); Switch(showGrid, { showGrid = it }) }
         })
         CameraSheet.Connection -> ConnectionSheet(state, repository, dismiss)
-        CameraSheet.Gallery -> GallerySheet(repository, dismiss)
-        CameraSheet.Camera -> SettingsSheet(state, repository, { sheet = CameraSheet.Mode }, if (state.isZwo) SettingsScope.CaptureArea else SettingsScope.Camera)
-        CameraSheet.FocusParameters -> StarFocusSettingsSheet(state, repository) { sheet = CameraSheet.Mode }
-        CameraSheet.Mode -> when (mode) {
-            CameraMode.Photo -> SettingsSheet(state, repository, dismiss, SettingsScope.Photo, viewerOptions = {
-                Choice("Preview source", if (showCapture) "Last capture" else "Live View", listOf("Live View", "Last capture")) { showCapture = it == "Last capture" }
+        CameraSheet.Gallery -> GallerySheet(repository, dismiss, previewRotation)
+        CameraSheet.Mode -> {
+            val settingsScope = when (mode) {
+                CameraMode.Photo -> SettingsScope.Photo
+                CameraMode.Sequence -> SettingsScope.Sequence
+                CameraMode.Capture -> SettingsScope.CaptureArea
+                CameraMode.Focus -> SettingsScope.Focus
+                CameraMode.Stack -> SettingsScope.Stack
+            }
+            SettingsSheet(state, repository, dismiss, settingsScope, viewerOptions = {
+                resolutionControl()
+                if (mode == CameraMode.Photo)
+                    Choice("Preview source", if (showCapture) "Last capture" else "Live View", listOf("Live View", "Last capture")) {
+                        showCapture = it == "Last capture"
+                    }
+            }, statusContent = {
+                val plate = state.snapshot.obj("plate_solve")
+                if (state.acquisitionActive || state.activeExposureProgress() != null || plate.flag("busy") || plate.flag("review_ready")) {
+                    CameraStatus(state, mode, MaterialTheme.colorScheme.onSurface)
+                }
+            }, modeContent = {
+                PlateSolveControls(state, repository)
+                when (mode) {
+                    CameraMode.Capture -> ZwoCaptureControls(state, repository, showActions = false)
+                    CameraMode.Focus -> {
+                        var showStarParameters by remember { mutableStateOf(false) }
+                        FocusControls(state, repository, showHistogram, { showHistogram = !showHistogram }) {
+                            showStarParameters = !showStarParameters
+                        }
+                        if (showStarParameters) StarFocusSettingsContent(state, repository) { showStarParameters = false }
+                    }
+                    CameraMode.Stack -> StackControls(state, repository)
+                    else -> Unit
+                }
             })
-            CameraMode.Sequence -> SettingsSheet(state, repository, dismiss, SettingsScope.Sequence)
-            CameraMode.Capture -> ModeSettingsSheet("Capture settings", dismiss) {
-                TextButton(onClick = { sheet = CameraSheet.Camera }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Camera controls, format and ROI") }
-                ZwoCaptureControls(state, repository, showActions = false)
-            }
-            CameraMode.Focus -> ModeSettingsSheet("Focus settings", dismiss) {
-                TextButton(onClick = { sheet = CameraSheet.Camera }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Camera exposure controls") }
-                FocusControls(state, repository, showHistogram, { showHistogram = !showHistogram }) { sheet = CameraSheet.FocusParameters }
-            }
-            CameraMode.Stack -> ModeSettingsSheet("Stack settings", dismiss) {
-                TextButton(onClick = { sheet = CameraSheet.Camera }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Camera exposure controls") }
-                StackControls(state, repository)
-            }
         }
         CameraSheet.Logs -> SessionLogSheet(repository, dismiss)
     }

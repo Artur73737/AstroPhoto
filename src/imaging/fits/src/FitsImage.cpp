@@ -22,10 +22,8 @@ bool isFits(const std::filesystem::path& file) {
     std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     return e == ".fits" || e == ".fit" || e == ".fts";
 }
-Image read(const std::filesystem::path& file, std::size_t budget) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) throw std::runtime_error("Cannot open FITS");
-    Image out;
+namespace {
+std::size_t readHeader(std::istream& in, std::map<std::string, std::string>& metadata) {
     std::size_t cards = 0;
     for (;;) {
         char b[80];
@@ -45,8 +43,23 @@ Image read(const std::filesystem::path& file, std::size_t budget) {
             auto slash = value.find('/');
             if (slash != value.npos) value = trim(value.substr(0, slash));
         }
-        out.metadata[key] = value;
+        metadata[key] = value;
     }
+    return cards;
+}
+}  // namespace
+std::map<std::string, std::string> readMetadata(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) throw std::runtime_error("Cannot open FITS");
+    std::map<std::string, std::string> metadata;
+    readHeader(in, metadata);
+    return metadata;
+}
+Image read(const std::filesystem::path& file, std::size_t budget) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) throw std::runtime_error("Cannot open FITS");
+    Image out;
+    const auto cards = readHeader(in, out.metadata);
     auto integer = [&](const char* key) { return std::stoi(out.metadata.at(key)); };
     int axes = integer("NAXIS");
     out.width = integer("NAXIS1");

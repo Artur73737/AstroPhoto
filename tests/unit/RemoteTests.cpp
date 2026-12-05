@@ -126,13 +126,21 @@ TEST(RemoteMedia, JpegIsBoundedAndDecodableOffUiThread) {
     const auto jpeg = previewJpeg(std::move(pixels));
     ASSERT_LT(jpeg.size(), 4 * 1024 * 1024u);
     ASSERT_EQ(static_cast<unsigned char>(jpeg[0]), 0xff);
-    auto encoded = cameraJpeg(jpeg);
+    const auto encoded = cameraJpeg(jpeg);
     ASSERT_FALSE(encoded.empty());
+    const auto lower = cameraJpeg(jpeg, {}, 640);
+    const auto higher = cameraJpeg(jpeg, {}, 2048);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    auto decoded = astro::decodeImage({encoded.begin(), encoded.end()});
+    const auto decoded = astro::decodeImage({encoded.begin(), encoded.end()});
+    const auto lowerDecoded = astro::decodeImage({lower.begin(), lower.end()});
+    const auto higherDecoded = astro::decodeImage({higher.begin(), higher.end()});
     CoUninitialize();
     EXPECT_EQ(decoded.width, 1024);
     EXPECT_LE(decoded.height, 1024);
+    EXPECT_EQ(lowerDecoded.width, 640);
+    EXPECT_EQ(lowerDecoded.height, decoded.height * 640 / decoded.width);
+    EXPECT_EQ(higherDecoded.width, decoded.width);
+    EXPECT_EQ(higherDecoded.height, decoded.height);
 }
 TEST(RemoteGallery, OnlyListedFilesWithinCurrentOutputFolderCanBeOpened) {
     auto directory = std::filesystem::temp_directory_path() / randomSecret();

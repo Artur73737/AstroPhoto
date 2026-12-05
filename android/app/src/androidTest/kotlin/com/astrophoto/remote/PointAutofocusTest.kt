@@ -64,19 +64,18 @@ class PointAutofocusTest {
         android.util.Log.i("AstroPointAfValidation","PASS: stop invalidates OK; manual point measurement remains available")
         compose.onAllNodesWithText("Off")[0].performScrollTo().activate()
         withTimeout(10000){repository.state.first{!it.ui.flag("auto_focus_point")&&!it.ui.flag("select_focus")&&!it.busy}}
-        // Parameter sheet is dedicated to AF; it uses typed fields and returns
-        // the actual server value after apply. Restore the user's value.
+        // Edit the inline autofocus parameters and restore the original value.
         compose.onNodeWithText("Star AF parameters").performScrollTo().activate()
         val previous = repository.state.value.settings.obj("star_autofocus").text("settle_ms")
         val next = if(previous == "700") "800" else "700"
         compose.onNodeWithText("Settle ms").performScrollTo().performTextReplacement(next)
-        compose.onNodeWithText("Apply parameters").activate()
+        compose.onNodeWithText("Apply parameters").performScrollTo().activate()
         withTimeout(10000){repository.state.first{!it.busy && it.settings.obj("star_autofocus").text("settle_ms") == next}}
         compose.onNodeWithText("Settle ms").performScrollTo().performTextReplacement(previous)
-        compose.onNodeWithText("Apply parameters").activate()
+        compose.onNodeWithText("Apply parameters").performScrollTo().activate()
         withTimeout(10000){repository.state.first{!it.busy && it.settings.obj("star_autofocus").text("settle_ms") == previous}}
         androidx.test.espresso.Espresso.closeSoftKeyboard()
-        compose.onNodeWithText("Done").activate()
+        compose.onNodeWithText("Done").performScrollTo().activate()
         compose.runOnUiThread { compose.activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         compose.waitForIdle()
         compose.onNodeWithText("Auto").performScrollTo().activate()

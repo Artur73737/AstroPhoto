@@ -66,28 +66,6 @@ void validateStackDisplay(const StackDisplay& d) {
         d.low >= d.high || d.mid <= .001f || d.mid >= .999f)
         throw std::invalid_argument("Invalid stack display levels");
 }
-namespace {
-double shutterSeconds(const std::string& s) {
-    auto end = s.find(" s");
-    if (end == std::string::npos) throw CameraError("Select a timed shutter or Bulb before live stacking");
-    auto value = s.substr(0, end);
-    std::size_t used{};
-    auto slash = value.find('/');
-    double t{};
-    if (slash != std::string::npos) {
-        auto n = std::stod(value.substr(0, slash), &used);
-        if (used != slash) throw CameraError("Invalid shutter duration");
-        auto den = std::stod(value.substr(slash + 1), &used);
-        if (used != value.size() - slash - 1 || den <= 0) throw CameraError("Invalid shutter duration");
-        t = n / den;
-    } else {
-        t = std::stod(value, &used);
-        if (used != value.size()) throw CameraError("Invalid shutter duration");
-    }
-    if (!std::isfinite(t) || t <= 0 || t > 86400) throw CameraError("Invalid shutter duration");
-    return t;
-}
-}  // namespace
 LiveStackRun::LiveStackRun(ICamera& c, IFileSystem& f, IClock& t, IStackProcessor& p, Log l)
     : camera_(c), files_(f), clock_(t), processor_(p), log_(std::move(l)) {}
 void LiveStackRun::start(const Config& input, const std::string& metadata) {

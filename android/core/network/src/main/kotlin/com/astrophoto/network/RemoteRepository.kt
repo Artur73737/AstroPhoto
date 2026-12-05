@@ -100,6 +100,8 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
     fun close() { disconnect(); client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll() }
     fun foreground(active: Boolean) { foreground = active }
     fun clearError() { mutable.update { it.copy(error = null) } }
+    @Volatile private var previewMaxEdge = 1024
+    fun previewResolution(maxEdge: Int) { previewMaxEdge = maxEdge }
     fun processedPreview(enabled: Boolean) { previewSource = if (enabled) "live" else "raw_live" }
     suspend fun request(tool: String, arguments: JsonObject = JsonObject(emptyMap())): JsonElement {
         check(state.value.authenticated) { "Pair with the PC first" }
@@ -213,19 +215,34 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                 val schema = request("get_control_schema").jsonObject
                 val tools = request("tools").jsonArray
                 mutable.update { it.copy(schema = schema, tools = tools) }
-                var cameraWasConnected = false
+                var lastResolution = 0
+                launch {
+                    var cameraWasConnected = false
+                    while (isActive && state.value.authenticated) {
+                        try {
+                            val update = request("get_state").jsonObject
+                            mutable.update { it.copy(snapshot = update.obj("state"), snapshotSampleNanos = System.nanoTime(), ui = update.obj("ui")) }
+                            val current = state.value
+                            val connectedNow = current.snapshot.flag("connected")
+                            if (connectedNow && !cameraWasConnected && !current.snapshot.flag("live_view") &&
+                                current.snapshot.obj("sequence").text("state") == "Idle" && !current.acquisitionActive) {
+                                request("live_view", buildJsonObject { put("enabled", true) })
+                            }
+                            cameraWasConnected = connectedNow
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            delay(500)
+                        }
+                        delay(if (foreground) 180 else 2000)
+                    }
+                }
                 var tick = 0; var frames = 0; var frameWindow = System.nanoTime(); var lastRevision = ""; var stackRevision = ""
                 while (isActive && state.value.authenticated) {
-                    if (!foreground) { val update = request("get_state").jsonObject; mutable.update { it.copy(snapshot = update.obj("state"), snapshotSampleNanos = System.nanoTime(), ui = update.obj("ui")) }; delay(2000); continue }
+                    if (!foreground) { delay(500); continue }
                     val started = System.nanoTime()
-                    if (tick++ % 5 == 0) {
-                        val update = request("get_state").jsonObject
-                        mutable.update { it.copy(snapshot = update.obj("state"), snapshotSampleNanos = System.nanoTime(), ui = update.obj("ui")) }
-                        val connectedNow = state.value.snapshot.flag("connected")
-                        if (connectedNow && !cameraWasConnected && !state.value.snapshot.flag("live_view") && state.value.snapshot.obj("sequence").text("state") == "Idle" && !state.value.acquisitionActive) {
-                            request("live_view", buildJsonObject { put("enabled", true) })
-                        }
-                        cameraWasConnected = connectedNow
+                    tick++
+                    if (tick % 2 == 1) {
                         val stack = state.value.snapshot.obj("live_stack")
                         val revision = stack.text("revision", "0")
                         if (revision != "0" && revision != stackRevision) {
@@ -245,7 +262,11 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                         mutable.update { it.copy(settings = settings) }
                     }
                     if (state.value.snapshot.flag("live_view")) {
-                        val preview = try { imageRequest("preview_live", buildJsonObject { put("processed", previewSource == "live") }) }
+                        val resolution = previewMaxEdge
+                        val preview = try { imageRequest("preview_live", buildJsonObject {
+                            put("processed", previewSource == "live")
+                            put("max_edge", resolution)
+                        }) }
                         catch (e: IllegalStateException) {
                             // EVF/processed texture may briefly be unavailable after a property
                             // change or capture. Keep the last frame and retry without UI churn.
@@ -254,8 +275,12 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                         }
                         val (metadata, bitmap) = preview
                         val revision = metadata.text("revision")
-                        if (revision.isEmpty() || revision != lastRevision) {
-                            if (bitmap != null) { frames++; lastRevision = revision; mutable.update { it.copy(image = bitmap, error = if (it.error == pollingError) null else it.error) }; pollingError = null }
+                        if (bitmap != null && (revision.isEmpty() || revision != lastRevision || resolution != lastResolution)) {
+                            frames++
+                            lastRevision = revision
+                            lastResolution = resolution
+                            mutable.update { it.copy(image = bitmap, error = if (it.error == pollingError) null else it.error) }
+                            pollingError = null
                         }
                         if (tick % 10 == 0) runCatching { request("get_analysis", buildJsonObject { put("source", "live") }).jsonObject }.getOrNull()?.let { analysis -> mutable.update { it.copy(analysis = analysis) } }
                     } else mutable.update { it.copy(fps = 0f) }

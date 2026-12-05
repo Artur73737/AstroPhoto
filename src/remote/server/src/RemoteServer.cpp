@@ -180,6 +180,8 @@ struct Server::Impl {
                     if (tool == "gallery_image")
                         jpeg = client->gallery.image(output(), args.at("id").get<std::string>());
                     else {
+                        const int maxEdge = tool == "preview_live" ? args.value("max_edge", 1024) : 1024;
+                        if (maxEdge < 320 || maxEdge > 2048) throw std::invalid_argument("Invalid Live View resolution");
                         const auto source = tool == "preview_stack"          ? "stack"
                                             : tool == "preview_capture"      ? "capture"
                                             : args.value("processed", false) ? "live"
@@ -192,7 +194,7 @@ struct Server::Impl {
                         revision = metadata.at("revision").dump();
                         turbo = tool == "preview_live" && metadata.value("turbo", false);
                         const auto cacheKey =
-                            std::string(source) + metadata.dump() +
+                            std::string(source) + std::to_string(maxEdge) + metadata.dump() +
                             std::to_string(std::hash<std::string_view>{}(std::string_view(packet).substr(newline + 1)));
                         if (cacheKey == client->encodedKey)
                             jpeg = client->encodedJpeg;
@@ -204,13 +206,13 @@ struct Server::Impl {
                                 frame.previewRegion.y = crop.at(1);
                                 frame.previewRegion.width = crop.at(2);
                                 frame.previewRegion.height = crop.at(3);
-                                jpeg = cameraJpeg(packet.substr(newline + 1), frame);
+                                jpeg = cameraJpeg(packet.substr(newline + 1), frame, maxEdge);
                             } else {
                                 PreviewPixels pixels;
                                 pixels.width = metadata.at("width");
                                 pixels.height = metadata.at("height");
                                 pixels.rgba.assign(packet.begin() + newline + 1, packet.end());
-                                jpeg = previewJpeg(std::move(pixels));
+                                jpeg = previewJpeg(std::move(pixels), maxEdge);
                             }
                             client->encodedKey = cacheKey;
                             client->encodedJpeg = jpeg;
