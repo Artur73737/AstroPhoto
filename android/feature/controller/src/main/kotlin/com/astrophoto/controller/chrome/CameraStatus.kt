@@ -36,15 +36,15 @@ import java.util.Locale
         else -> "${mode.title} · photos stay on the PC"
     }
     var now by remember { mutableLongStateOf(System.nanoTime()) }
-    val longExposure = state.activeExposureProgress() != null
+    val longExposure = stack.flag("active") && state.activeExposureProgress() != null
     LaunchedEffect(longExposure) { if (longExposure) while (true) { now = System.nanoTime(); delay(33) } }
     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 3.dp), verticalArrangement = Arrangement.Center) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val exposure = state.activeExposureProgress(now)
+        val exposure = if (longExposure) state.activeExposureProgress(now) else null
         if (exposure != null) {
             Text(String.format(Locale.US, "Exposure %.2f / %.2f s · estimated", exposure.elapsed.coerceAtMost(exposure.seconds), exposure.seconds), style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
             LinearProgressIndicator(progress = { exposure.fraction }, modifier = Modifier.fillMaxWidth().height(3.dp))
-        } else if (solve.flag("busy") || stack.flag("active") || state.captureActive) {
+        } else if (solve.flag("busy") || stack.flag("active") || (state.captureActive && mode == CameraMode.Sequence && !sequence.flag("exposure_active"))) {
             val target = stack.text("target").toIntOrNull() ?: 0
             val count = stack.text("captured").toIntOrNull() ?: 0
             if (stack.flag("active") && target > 0) {

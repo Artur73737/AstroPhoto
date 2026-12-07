@@ -2,6 +2,8 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 namespace astro::north {
 struct Pixel {
     double x{}, y{};
@@ -38,6 +40,11 @@ void validate(const Wcs&, const Observation&);
 void utc(Observation&, const std::string& iso8601MidExposure);
 Sky skyAt(const Wcs&, Pixel);
 std::optional<Pixel> pixelAt(const Wcs&, Sky);
+struct NamedStar {
+    std::string_view name;
+    Pixel position;
+};
+std::vector<NamedStar> namedStarsInField(const Wcs&);
 Horizontal observed(Sky, const Observation&);
 Result calculate(const Wcs&, const Observation&);
 }  // namespace astro::north

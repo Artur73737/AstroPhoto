@@ -22,6 +22,20 @@ void MainWindow::captureControls(const Snapshot& s) {
         zwoCaptureDraft_ = cap.value;
         config_.zwo = cap.value;
     }
+    if (section("zwo_save_frame", en ? "Save native frame" : "Salva frame nativo")) {
+        ImGui::BeginDisabled(!s.connected || active(s) || recordingCommand_ != 0);
+        if (form("zwo-save-frame", 8)) {
+            field(en ? "File format" : "Formato file");
+            recordingFormat();
+            ImGui::EndTable();
+        }
+        help(en ? "SER, FITS, PNG and TIFF are file formats. Pixel format below controls camera readout."
+                : "SER, FITS, PNG e TIFF sono formati file. Il formato pixel qui sotto controlla la lettura del sensore.");
+        if (ImGui::Button(en ? "Save one frame" : "Salva un frame", {-1, 0})) startRecording(true);
+        ImGui::EndDisabled();
+        if (!s.recording.error.empty()) ImGui::TextWrapped("%s", s.recording.error.c_str());
+        if (s.recording.complete && !s.recording.directory.empty()) ImGui::TextWrapped("%s", s.recording.directory.c_str());
+    }
     if (!section("capture_area", en ? "Capture format and area" : "Formato e area di cattura")) return;
     ImGui::BeginDisabled(!s.connected || active(s) || captureCommand_ != 0);
     if (form("capture-area", 8)) {

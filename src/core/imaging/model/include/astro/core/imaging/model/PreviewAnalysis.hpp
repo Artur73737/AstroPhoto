@@ -11,6 +11,14 @@ struct FocusTarget {
     bool enabled{};
     float u{0.5f}, v{0.5f};
     std::uint64_t revision{};
+    int size{64};
+    static constexpr int minSize = 8, maxSize = 512;
+    float areaPercent{}; // Zero uses the legacy long-edge size in pixels.
+    float previewPercent(int width, int height) const {
+        const int longest = width > height ? width : height;
+        if (areaPercent > 0) return areaPercent;
+        return longest > size ? 100.f * size / longest : 100.f;
+    }
 };
 struct FocusReading {
     bool valid{}, bracketed{}, nearBest{};

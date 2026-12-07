@@ -66,7 +66,6 @@ import java.util.Locale
         LaunchedEffect(showExposure) { if(showExposure) while (true) { clock = System.nanoTime(); delay(33) } }
         state.streamExposureProgress(clock)?.let { exposure ->
             Text(String.format(Locale.US, "Exposure %.2f / %.2f s", exposure.elapsed.coerceAtMost(exposure.seconds), exposure.seconds), style = MaterialTheme.typography.labelMedium)
-            LinearProgressIndicator(progress = { exposure.fraction }, modifier = Modifier.fillMaxWidth())
             Text(if (exposure.fraction >= 1) "Waiting for frame / readout · estimated" else "Estimated from native-frame timing", style = MaterialTheme.typography.labelSmall)
         }
         Text(when { recording.flag("finishing") -> "Finalizing files"; recording.flag("active") -> "Saving native frames"; recording.flag("complete") -> "Capture saved"; else -> "Preview only · not saving" })

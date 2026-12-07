@@ -167,7 +167,15 @@ void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Pre
                              mousePosition.x < origin.x + imageSize.x && mousePosition.y < origin.y + imageSize.y;
         if (inImage) {
             ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, ImGui::GetID("image-wheel"));
-            if (ImGui::GetIO().MouseWheel != 0)
+            const float wheel = ImGui::GetIO().MouseWheel;
+            if (wheel != 0 && ImGui::GetIO().KeyShift && viewLive_ && selectFocus_ && focusTarget_.enabled && !active(s)) {
+                const float percent = focusTarget_.previewPercent(p.width, p.height);
+                const float resized = std::clamp(percent + wheel * 2.f, 1.f, 100.f);
+                if (resized != percent) {
+                    focusTarget_.areaPercent = resized;
+                    ++focusTarget_.revision;
+                }
+            } else if (wheel != 0)
                 viewport.wheel(ImGui::GetIO().MouseWheel, (mousePosition.x - origin.x) / imageSize.x,
                                (mousePosition.y - origin.y) / imageSize.y);
             if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle))
@@ -210,13 +218,27 @@ void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Pre
         }
         if (viewLive_ && !selectRoi_ && (selectFocus_ || autoFocusPoint_) && !active(s) && ImGui::IsItemHovered() &&
             !onHistogram && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            focusTarget_ = {true, float(pointerU), float(pointerV), focusTarget_.revision + 1};
+            focusTarget_.enabled = true;
+            focusTarget_.u = float(pointerU);
+            focusTarget_.v = float(pointerV);
+            ++focusTarget_.revision;
+            focusResizing_ = selectFocus_;
             if (autoFocusPoint_ && canDriveFocus(s) && s.frame.zoom == 1) {
                 Command c;
                 c.action = Action::StartPointFocus;
                 c.pointU = focusTarget_.u;
                 c.pointV = focusTarget_.v;
                 mailbox_.send(std::move(c));
+            }
+        }
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || !viewLive_ || !selectFocus_ || active(s))
+            focusResizing_ = false;
+        if (focusResizing_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+            const auto radius = std::max(std::abs(pointerU - focusTarget_.u), std::abs(pointerV - focusTarget_.v));
+            const float percent = std::clamp(float(200 * radius), 1.f, 100.f);
+            if (percent != focusTarget_.areaPercent) {
+                focusTarget_.areaPercent = percent;
+                ++focusTarget_.revision;
             }
         }
         auto& draw = *ImGui::GetWindowDrawList();

@@ -58,10 +58,10 @@ TEST(PointFocus, SharpnessFallsWithDefocusAndRoiStaysInsideEdges) {
     for (float u : {0.f, 1.f})
         for (float v : {0.f, 1.f}) {
             const auto r = astro::measureFocus(sharp, {true, u, v, 1});
-            EXPECT_GE(r.x, 1);
-            EXPECT_GE(r.y, 1);
-            EXPECT_LE(r.x + r.width, sharp.width - 1);
-            EXPECT_LE(r.y + r.height, sharp.height - 1);
+            EXPECT_GE(r.x, 0);
+            EXPECT_GE(r.y, 0);
+            EXPECT_LE(r.x + r.width, sharp.width);
+            EXPECT_LE(r.y + r.height, sharp.height);
         }
     auto flat = sharp;
     std::fill(flat.rgba.begin(), flat.rgba.end(), 128);
@@ -212,3 +212,15 @@ TEST(PointFocus, ConstantFluxStarLosesSharpnessWhenItsLightSpreads) {
     }
 }
 }  // namespace
+
+TEST(PointFocus, AreaKeepsPreviewRatioAndReachesTheEntireImage) {
+    const astro::PreviewPixels source{160, 90, std::vector<std::uint8_t>(160 * 90 * 4, 128), {}};
+    const auto half = astro::measureFocus(source, {true, .5f, .5f, 1, 64, 50.f});
+    EXPECT_EQ(half.width, 80);
+    EXPECT_EQ(half.height, 45);
+    const auto full = astro::measureFocus(source, {true, 0.f, 1.f, 2, 64, 100.f});
+    EXPECT_EQ(full.width, source.width);
+    EXPECT_EQ(full.height, source.height);
+    EXPECT_EQ(full.x, 0);
+    EXPECT_EQ(full.y, 0);
+}

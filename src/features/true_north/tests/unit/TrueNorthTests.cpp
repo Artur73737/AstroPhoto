@@ -88,3 +88,17 @@ TEST(TrueNorth, PlateOnlyPoleNeedsNoInventedPhysicalObserverAndUsesSolvedFov) {
     EXPECT_TRUE(celestialPole(a,epoch));
     EXPECT_THROW(calculate(a,epoch),std::invalid_argument);
 }
+
+TEST(TrueNorth, NamedCatalogProjectsPolarisAndExcludesTheOppositeSky) {
+    Wcs w{500, 500, 37.954561, 89.264109, {-.002, 0, 0, .002}, 1000, 1000};
+    bool polaris = false;
+    for (const auto& star : namedStarsInField(w)) {
+        EXPECT_NE(star.name, "Polaris Australis");
+        if (star.name == "Polaris") {
+            polaris = true;
+            EXPECT_NEAR(star.position.x, 500, 1e-7);
+            EXPECT_NEAR(star.position.y, 500, 1e-7);
+        }
+    }
+    EXPECT_TRUE(polaris);
+}

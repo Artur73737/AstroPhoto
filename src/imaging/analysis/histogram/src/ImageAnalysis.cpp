@@ -33,20 +33,23 @@ FocusReading measureFocus(const PreviewPixels& p, FocusTarget target, const Prev
     FocusReading r;
     if (!target.enabled || p.width < 8 || p.height < 8) return r;
     if (!std::isfinite(target.u) || !std::isfinite(target.v)) throw std::invalid_argument("Invalid focus point");
-    r.width = std::min(64, p.width - 4);
-    r.height = std::min(64, p.height - 4);
-    r.x =
-        std::clamp(static_cast<int>(std::clamp(target.u, 0.f, 1.f) * p.width) - r.width / 2, 2, p.width - r.width - 2);
-    r.y = std::clamp(static_cast<int>(std::clamp(target.v, 0.f, 1.f) * p.height) - r.height / 2, 2,
-                     p.height - r.height - 2);
+    const auto fraction = std::clamp(target.previewPercent(p.width, p.height) / 100., 0., 1.);
+    r.width = std::clamp(int(std::lround(p.width * fraction)), 4, p.width);
+    r.height = std::clamp(int(std::lround(p.height * fraction)), 4, p.height);
+    r.x = std::clamp(int(std::clamp(target.u, 0.f, 1.f) * p.width) - r.width / 2, 0, p.width - r.width);
+    r.y = std::clamp(int(std::clamp(target.v, 0.f, 1.f) * p.height) - r.height / 2, 0, p.height - r.height);
+    // The ROI can cover the full preview. Derivatives still need a two-pixel image border.
+    const int left = std::max(2, r.x), right = std::min(p.width - 2, r.x + r.width);
+    const int top = std::max(2, r.y), bottom = std::min(p.height - 2, r.y + r.height);
+    const double n = (right - left) * double(bottom - top);
     const bool overlay =
         peaking && peaking->width == p.width && peaking->height == p.height && peaking->rgba.size() == p.rgba.size();
     // Estimate sensor noise from the robust median of a diagonal high-pass response.
     // This rejects isolated pixels and does not treat a straight edge as noise.
     std::vector<float> residuals;
-    residuals.reserve(static_cast<std::size_t>(r.width) * r.height);
-    for (int y = r.y; y < r.y + r.height; ++y)
-        for (int x = r.x; x < r.x + r.width; ++x)
+    residuals.reserve(static_cast<std::size_t>(n));
+    for (int y = top; y < bottom; ++y)
+        for (int x = left; x < right; ++x)
             residuals.push_back(std::abs(luminance(p, x, y) - luminance(p, x + 1, y) - luminance(p, x, y + 1) +
                                          luminance(p, x + 1, y + 1)) *
                                 .5f);
@@ -64,8 +67,8 @@ FocusReading measureFocus(const PreviewPixels& p, FocusTarget target, const Prev
     const double floor = std::max(.5, noise * .9), noiseEnergy = floor * floor;
     double gradient{};
     int clipped{}, marked{}, detailPixels{};
-    for (int y = r.y; y < r.y + r.height; ++y)
-        for (int x = r.x; x < r.x + r.width; ++x) {
+    for (int y = top; y < bottom; ++y)
+        for (int x = left; x < right; ++x) {
             if (luminance(p, x, y) >= 250) ++clipped;
             const double gx = (smooth(x + 1, y) - smooth(x - 1, y)) / 2, gy = (smooth(x, y + 1) - smooth(x, y - 1)) / 2;
             const double energy = gx * gx + gy * gy;
@@ -78,7 +81,6 @@ FocusReading measureFocus(const PreviewPixels& p, FocusTarget target, const Prev
                 (p.rgba[i] != 255 || p.rgba[i + 1] != 0 || p.rgba[i + 2] != 255))
                 ++marked;
         }
-    const double n = r.width * r.height;
     r.valid = detailPixels >= 6 && clipped / n < .05 && gradient / n > .02;
     // Absolute, noise-gated detail energy. Never divide by local contrast/variance:
     // that normalization can promote defocused sensor noise above real detail.

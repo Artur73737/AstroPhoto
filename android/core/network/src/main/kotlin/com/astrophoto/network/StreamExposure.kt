@@ -18,6 +18,13 @@ fun RemoteState.streamExposureProgress(nowNanos: Long = System.nanoTime()): Expo
 }
 
 
+/** Progress for still exposures and ZWO Live View frames longer than 300 ms. */
+fun RemoteState.shutterExposureProgress(nowNanos: Long = System.nanoTime()): ExposureProgress? {
+    if (!captureActive) return streamExposureProgress(nowNanos)?.takeIf { it.seconds > .3 }
+    val shot = snapshot.obj("sequence").takeIf { it.flag("exposure_active") } ?: return null
+    return measuredExposureProgress(shot, .3, nowNanos)
+}
+
 /** Live View, individual captures and stacking share one progress display. */
 fun RemoteState.activeExposureProgress(nowNanos: Long = System.nanoTime()): ExposureProgress? {
     val stack = snapshot.obj("live_stack")
@@ -27,8 +34,12 @@ fun RemoteState.activeExposureProgress(nowNanos: Long = System.nanoTime()): Expo
         captureActive -> shot.takeIf { it.flag("exposure_active") }
         else -> return streamExposureProgress(nowNanos)?.takeIf { it.seconds > .5 }
     } ?: return null
-    val seconds = reading.text("exposure_seconds").toDoubleOrNull()?.takeIf { it.isFinite() && it > .5 }
+    return measuredExposureProgress(reading, .5, nowNanos)
+}
+
+private fun RemoteState.measuredExposureProgress(reading: JsonObject, minimum: Double, nowNanos: Long): ExposureProgress? {
+    val seconds = reading.text("exposure_seconds").toDoubleOrNull()?.takeIf { it.isFinite() && it > minimum }
         ?: return null
     val elapsed = reading.text("exposure_elapsed").toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
-    return ExposureProgress(seconds, elapsed + (nowNanos - snapshotSampleNanos).coerceAtLeast(0) / 1e9)
+    return ExposureProgress(seconds, elapsed.coerceAtLeast(0.0) + (nowNanos - snapshotSampleNanos).coerceAtLeast(0) / 1e9)
 }

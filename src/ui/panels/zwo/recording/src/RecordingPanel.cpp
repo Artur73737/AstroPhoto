@@ -3,7 +3,7 @@
 #include <limits>
 namespace astro::ui {
 using namespace widgets;
-void MainWindow::startRecording() {
+void MainWindow::startRecording(bool singleFrame) {
     try {
         config_.outputDirectory = pathFromUtf8(output_);
         validate(config_);
@@ -12,22 +12,28 @@ void MainWindow::startRecording() {
         Command c;
         c.action = Action::StartFrameRecording;
         c.config = config_;
+        if (singleFrame) {
+            c.config.recording.frames = 1;
+            c.config.recording.seconds = 0;
+        }
         recordingCommand_ = mailbox_.submit(std::move(c));
         error_.clear();
     } catch (const std::exception& e) {
         error_ = e.what();
     }
 }
+void MainWindow::recordingFormat() {
+    auto& format = config_.recording.format;
+    if (ImGui::BeginCombo("##zwo-output-format", format.c_str())) {
+        for (const auto* option : {"ser", "fits", "png", "tiff"})
+            if (ImGui::Selectable(option, format == option)) format = option;
+        ImGui::EndCombo();
+    }
+}
 void MainWindow::zwoRecording(const Snapshot& s) {
     const bool en = config_.language == "en";
     auto& options = config_.recording;
     const auto& status = s.recording;
-    if (recordingCommand_) {
-        if (auto result = mailbox_.result(recordingCommand_); result && result->finished) {
-            if (!result->error.empty()) error_ = result->error;
-            recordingCommand_ = 0;
-        }
-    }
     ImGui::TextWrapped(
         "%s", en ? "Records the native frames used by Live View. Camera settings are taken from the Camera tab."
                  : "Registra gli stessi frame nativi del Live View. I parametri si impostano nella scheda Camera.");
@@ -101,11 +107,7 @@ void MainWindow::zwoRecording(const Snapshot& s) {
         int type = int(options.type);
         if (ImGui::Combo("##type", &type, "Light\0Dark\0Flat\0Bias\0")) options.type = FrameType(type);
         field(en ? "Output file" : "File di uscita");
-        if (ImGui::BeginCombo("##format", options.format.c_str())) {
-            for (const char* format : {"ser", "fits", "png", "tiff"})
-                if (ImGui::Selectable(format, options.format == format)) options.format = format;
-            ImGui::EndCombo();
-        }
+        recordingFormat();
         ImGui::EndTable();
     }
     help(en ? "SER: one multi-frame file. FITS/PNG/TIFF: numbered native frames. Preview overlays and zoom are not "

@@ -267,3 +267,15 @@ the value. Draft inputs survive unrelated telemetry changes. Camera action locks
 also cover these controls. ASI662MC acquisition was tested on attached hardware;
 this does not validate other models or physical True North alignment. PC FITS previews are included in the remote gallery;
 Android still saves no scientific files locally.
+
+
+### Live View transport
+
+Control uses encrypted JSON text messages. Image replies use an authenticated binary
+WebSocket message with a small metadata header and JPEG ciphertext. The accepted
+IXWebSocket socket already enables TCP_NODELAY. Preview encoding runs off the
+command callback, each device has one outstanding preview, and preview reads
+yield to control commands in the desktop queue. A Live View request may supply
+`after_revision`; when unchanged, the PC acknowledges it without repeating the
+JPEG. The Wi-Fi-shaped indicator shows measured round-trip latency to the PC
+application and maps that latency to bars.

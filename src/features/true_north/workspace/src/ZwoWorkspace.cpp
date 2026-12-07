@@ -196,6 +196,7 @@ struct Workspace {
     bool demoMode{}, plateOnly{true};
     std::optional<north::Pixel> solvedPole;
     std::optional<north::Wcs> solvedWcs;
+    std::vector<north::NamedStar> namedStars;
     std::mutex progressMutex;
     std::string progress;
     std::chrono::steady_clock::time_point solveStarted;
@@ -356,8 +357,12 @@ struct Workspace {
 
                 w.solvedPole = hasEpoch ? north::celestialPole(wc, o) : std::nullopt;
                 auto field = north::fieldOfView(wc);
+                w.solvedWcs = wc;
+                auto stars = nlohmann::json::array();
+                w.namedStars = north::namedStarsInField(wc);
+                for (const auto& star : w.namedStars)
+                    stars.push_back({{"name", star.name}, {"x", star.position.x}, {"y", star.position.y}});
                 if (plateOnly) {
-                    w.solvedWcs = wc;
                     auto pole = w.solvedPole;
                     const auto centre = north::skyAt(wc, {(width + 1) * .5, (height + 1) * .5});
                     w.reportJson = nlohmann::json{
@@ -371,6 +376,7 @@ struct Workspace {
                         {"height", height},
                         {"pole", pole ? nlohmann::json{{"x", pole->x}, {"y", pole->y}} : nlohmann::json(nullptr)},
                         {"geographic_bearing", nullptr},
+                        {"named_stars", stars},
                         {"physical_contract_verified",
                          false}}.dump();
                     std::ostringstream text;
@@ -390,6 +396,7 @@ struct Workspace {
                     {"uncertainty", r.uncertaintyDegrees},
                     {"pole", pixel(r.pole)},
                     {"north_horizon", pixel(r.northHorizon)},
+                    {"named_stars", stars},
                     {"width", width},
                     {"height",
                      height}}.dump();
@@ -403,6 +410,7 @@ struct Workspace {
                     text << "\nNorth horizon (FITS pixels): " << r.northHorizon->x << ", " << r.northHorizon->y;
                 return text.str();
             } catch (const std::exception& e) {
+                w.solvedWcs.reset();
                 return std::string(e.what());
             }
         });
@@ -893,6 +901,33 @@ void zwoNorthWorkspace() {
                 draw->AddRectFilled({pos.x + 6, pos.y + 6}, {pos.x + textSize.x + 22, pos.y + textSize.y + 18},
                                     IM_COL32(0, 0, 0, 220), 4);
                 draw->AddText({pos.x + 14, pos.y + 12}, color, line);
+                const auto starColor = IM_COL32(255, 222, 130, 255);
+                using LabelBounds = std::array<float, 4>;
+                std::vector<LabelBounds> occupied{{pos.x + 6, pos.y + 6, pos.x + textSize.x + 22,
+                                                   pos.y + textSize.y + 18}};
+                draw->PushClipRect(pos, {pos.x + imageSize.x, pos.y + imageSize.y}, true);
+                for (const auto& star : w.namedStars) {
+                    const ImVec2 point{pos.x + float((star.position.x - .5) / wc.width) * imageSize.x,
+                                       pos.y + float((wc.height + .5 - star.position.y) / wc.height) * imageSize.y};
+                    const auto* name = star.name.data();
+                    const auto* end = name + star.name.size();
+                    const auto labelSize = ImGui::CalcTextSize(name, end);
+                    const float x = point.x + 8 + labelSize.x <= pos.x + imageSize.x
+                                        ? point.x + 8 : point.x - 8 - labelSize.x;
+                    const float y = std::clamp(point.y - labelSize.y * .5f, pos.y,
+                                               pos.y + std::max(0.f, imageSize.y - labelSize.y));
+                    const LabelBounds bounds{x - 2, y - 1, x + labelSize.x + 2, y + labelSize.y + 1};
+                    if (bounds[0] < pos.x || bounds[2] > pos.x + imageSize.x ||
+                        std::any_of(occupied.begin(), occupied.end(), [&](const LabelBounds& other) {
+                            return bounds[0] < other[2] && bounds[2] > other[0] &&
+                                   bounds[1] < other[3] && bounds[3] > other[1];
+                        })) continue;
+                    occupied.push_back(bounds);
+                    draw->AddCircle(point, 4, starColor, 16, 1.5f);
+                    draw->AddRectFilled({bounds[0], bounds[1]}, {bounds[2], bounds[3]}, IM_COL32(0, 0, 0, 190), 2);
+                    draw->AddText({x, y}, starColor, name, end);
+                }
+                draw->PopClipRect();
             } else if (w.solveAttempted && !busy && !w.message.empty()) {
                 const char* text = "PLATE SOLVE FAILED";
                 const auto bounds = ImGui::CalcTextSize(text);

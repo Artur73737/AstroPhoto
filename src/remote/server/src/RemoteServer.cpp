@@ -13,6 +13,8 @@
 #include <ixwebsocket/IXWebSocketServer.h>
 #include <ixwebsocket/IXNetSystem.h>
 #include <mutex>
+#include <condition_variable>
+#include <optional>
 #include <thread>
 #include <atomic>
 #include <fstream>
@@ -30,10 +32,19 @@ struct Server::Impl {
         std::atomic<bool> authenticated{};
         int requests{};
         std::string id, address;
-        Clock::time_point lastImage{};
+        struct ImageRequest {
+            Json id, args;
+            std::string tool;
+        };
+        std::mutex sendMutex, imageMutex, galleryMutex;
+        std::condition_variable_any imageReady;
+        std::optional<ImageRequest> image;
+        bool imageActive{};
         std::string encodedKey, encodedJpeg;
+        std::jthread imageWorker;
     };
     ControlQueue& control;
+    const Mailbox& mailbox;
     std::filesystem::path settings;
     mutable std::mutex mutex;
     RemoteStatus state;
@@ -44,7 +55,8 @@ struct Server::Impl {
     std::thread worker;
     Clock::time_point pairingDeadline{};
     bool pairingUsed{};
-    Impl(ControlQueue& queue, std::filesystem::path file) : control(queue), settings(std::move(file)) {
+    Impl(ControlQueue& queue, const Mailbox& source, std::filesystem::path file)
+        : control(queue), mailbox(source), settings(std::move(file)) {
         wchar_t name[256]{};
         DWORD size = static_cast<DWORD>(std::size(name));
         if (!GetComputerNameW(name, &size)) throw std::runtime_error("Cannot read computer name");
@@ -99,8 +111,103 @@ struct Server::Impl {
         auto path = pathFromUtf8(j.at("config").at("output_directory").get<std::string>());
         return path.is_absolute() ? path : settings.parent_path() / path;
     }
+    void sendControl(Client& client, ix::WebSocket& socket, const Json& response) {
+        std::lock_guard lock(client.sendMutex);
+        socket.sendText(client.auth.send(response).dump());
+    }
+    void imageLoop(Client* client, std::weak_ptr<ix::WebSocket> connection, std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            Client::ImageRequest request;
+            {
+                std::unique_lock lock(client->imageMutex);
+                if (!client->imageReady.wait(lock, stop, [&] { return client->image.has_value(); })) return;
+                request = std::move(*client->image);
+                client->image.reset();
+            }
+            auto socket = connection.lock();
+            if (!socket) return;
+            try {
+                auto& [id, args, tool] = request;
+                std::string jpeg;
+                std::string revision;
+                if (tool == "gallery_image") {
+                    std::lock_guard lock(client->galleryMutex);
+                    jpeg = client->gallery.image(output(), args.at("id").get<std::string>());
+                } else {
+                    const int maxEdge = tool == "preview_live" ? args.value("max_edge", 1024) : 1024;
+                    if (maxEdge < 320 || maxEdge > 2048) throw std::invalid_argument("Invalid Live View resolution");
+                    const auto source = tool == "preview_stack"          ? "stack"
+                                        : tool == "preview_capture"      ? "capture"
+                                        : args.value("processed", false) ? "live"
+                                                                         : "raw_live";
+                    LiveFrame original;
+                    std::string packet;
+                    std::size_t offset{};
+                    Json metadata;
+                    if (std::string_view(source) == "raw_live") {
+                        original = mailbox.livePreview();
+                        if (original.jpeg.empty()) throw std::runtime_error("No active Live View frame");
+                        revision = std::to_string(original.revision);
+                    } else {
+                        packet = control.request(
+                            Json{{"method", "remote_preview"}, {"params", {{"source", source}}}}.dump(),
+                            std::chrono::seconds(2), ControlQueue::Priority::Preview);
+                        const auto newline = packet.find('\n');
+                        if (newline == std::string::npos) throw std::runtime_error("Missing preview metadata");
+                        offset = newline + 1;
+                        metadata = Json::parse(packet.substr(0, newline));
+                        revision = metadata.at("revision").dump();
+                        if (metadata.contains("render_revision")) revision += ":" + metadata.at("render_revision").dump();
+                    }
+                    if (tool == "preview_live" && args.value("after_revision", std::string{}) == revision) {
+                        {
+                            std::lock_guard lock(client->imageMutex);
+                            client->imageActive = false;
+                        }
+                        if (!stop.stop_requested())
+                            sendControl(*client, *socket, {{"id", id}, {"image_unchanged", true}});
+                        continue;
+                    }
+                    const auto cacheKey = std::string(source) + ":" + std::to_string(maxEdge) + ":" + revision;
+                    if (cacheKey == client->encodedKey)
+                        jpeg = client->encodedJpeg;
+                    else {
+                        if (!original.jpeg.empty()) {
+                            jpeg = cameraJpeg({reinterpret_cast<const char*>(original.jpeg.data()), original.jpeg.size()},
+                                              original, maxEdge);
+                        } else {
+                            PreviewPixels pixels;
+                            pixels.width = metadata.at("width");
+                            pixels.height = metadata.at("height");
+                            pixels.rgba.assign(packet.begin() + offset, packet.end());
+                            jpeg = previewJpeg(std::move(pixels), maxEdge);
+                        }
+                        client->encodedKey = cacheKey;
+                        client->encodedJpeg = jpeg;
+                    }
+                }
+                if (stop.stop_requested()) return;
+                std::lock_guard lock(client->sendMutex);
+                if (socket->bufferedAmount() != 0) throw std::runtime_error("Preview skipped while socket is busy");
+                {
+                    std::lock_guard imageLock(client->imageMutex);
+                    client->imageActive = false;
+                }
+                socket->sendBinary(client->auth.sendImage(
+                    {{"id", id}, {"mime_type", "image/jpeg"}, {"revision", revision}}, jpeg));
+            } catch (const std::exception& e) {
+                {
+                    std::lock_guard lock(client->imageMutex);
+                    client->imageActive = false;
+                }
+                if (!stop.stop_requested())
+                    sendControl(*client, *socket, {{"id", request.id}, {"error", localizeMessage(e.what(), "en")}});
+            }
+        }
+    }
     void message(const std::shared_ptr<ix::ConnectionState>& connection, ix::WebSocket& socket,
-                 const ix::WebSocketMessagePtr& msg, const std::string& key) {
+                 const ix::WebSocketMessagePtr& msg, const std::string& key,
+                 const std::weak_ptr<ix::WebSocket>& connectionSocket) {
         if (msg->type == ix::WebSocketMessageType::Open) {
             if (msg->openInfo.uri != "/astrophoto" ||
                 (msg->openInfo.headers.count("Origin") && !msg->openInfo.headers.at("Origin").empty())) {
@@ -108,6 +215,9 @@ struct Server::Impl {
                 return;
             }
             auto client = std::make_shared<Client>(key);
+            client->imageWorker = std::jthread([this, raw = client.get(), connectionSocket](std::stop_token stop) {
+                imageLoop(raw, connectionSocket, stop);
+            });
             client->id = connection->getId();
             client->address = connection->getRemoteIp();
             {
@@ -168,62 +278,18 @@ struct Server::Impl {
             try {
                 const auto tool = request.at("tool").get<std::string>();
                 const auto args = request.value("arguments", Json::object());
-                if (tool == "gallery_list")
+                if (tool == "gallery_list") {
+                    std::lock_guard lock(client->galleryMutex);
                     response["result"] = client->gallery.list(output());
-                else if (tool == "preview_live" || tool == "preview_capture" || tool == "preview_stack" ||
+                } else if (tool == "preview_live" || tool == "preview_capture" || tool == "preview_stack" ||
                          tool == "gallery_image") {
-                    // Pace jittery arrivals instead of turning a harmless timing difference
-                    // into a failed stream. Each connection has its own network thread.
-                    std::string jpeg;
-                    std::string revision;
-                    bool turbo{};
-                    if (tool == "gallery_image")
-                        jpeg = client->gallery.image(output(), args.at("id").get<std::string>());
-                    else {
-                        const int maxEdge = tool == "preview_live" ? args.value("max_edge", 1024) : 1024;
-                        if (maxEdge < 320 || maxEdge > 2048) throw std::invalid_argument("Invalid Live View resolution");
-                        const auto source = tool == "preview_stack"          ? "stack"
-                                            : tool == "preview_capture"      ? "capture"
-                                            : args.value("processed", false) ? "live"
-                                                                             : "raw_live";
-                        auto packet = control.request(
-                            Json{{"method", "remote_preview"}, {"params", {{"source", source}}}}.dump());
-                        const auto newline = packet.find('\n');
-                        if (newline == std::string::npos) throw std::runtime_error("Missing preview metadata");
-                        const auto metadata = Json::parse(packet.substr(0, newline));
-                        revision = metadata.at("revision").dump();
-                        turbo = tool == "preview_live" && metadata.value("turbo", false);
-                        const auto cacheKey =
-                            std::string(source) + std::to_string(maxEdge) + metadata.dump() +
-                            std::to_string(std::hash<std::string_view>{}(std::string_view(packet).substr(newline + 1)));
-                        if (cacheKey == client->encodedKey)
-                            jpeg = client->encodedJpeg;
-                        else {
-                            if (metadata.value("format", std::string{}) == "jpeg") {
-                                LiveFrame frame;
-                                const auto crop = metadata.at("crop");
-                                frame.previewRegion.x = crop.at(0);
-                                frame.previewRegion.y = crop.at(1);
-                                frame.previewRegion.width = crop.at(2);
-                                frame.previewRegion.height = crop.at(3);
-                                jpeg = cameraJpeg(packet.substr(newline + 1), frame, maxEdge);
-                            } else {
-                                PreviewPixels pixels;
-                                pixels.width = metadata.at("width");
-                                pixels.height = metadata.at("height");
-                                pixels.rgba.assign(packet.begin() + newline + 1, packet.end());
-                                jpeg = previewJpeg(std::move(pixels), maxEdge);
-                            }
-                            client->encodedKey = cacheKey;
-                            client->encodedJpeg = jpeg;
-                        }
+                    {
+                        std::lock_guard lock(client->imageMutex);
+                        if (client->imageActive) throw std::runtime_error("Preview request already pending");
+                        client->image = Client::ImageRequest{id, args, tool};
+                        client->imageActive = true;
                     }
-                    std::this_thread::sleep_until(client->lastImage + std::chrono::milliseconds(turbo ? 16 : 100));
-                    client->lastImage = Clock::now();
-                    if (socket.bufferedAmount() > 4 * 1024 * 1024)
-                        throw std::runtime_error("Slow client: preview skipped");
-                    socket.sendBinary(client->auth.sendImage(
-                        {{"id", id}, {"mime_type", "image/jpeg"}, {"revision", revision}}, jpeg));
+                    client->imageReady.notify_one();
                     return;
                 } else {
                     mcp::Protocol protocol(
@@ -252,7 +318,7 @@ struct Server::Impl {
             }
             if (socket.bufferedAmount() > 16 * 1024 * 1024)
                 throw std::runtime_error("Client cannot keep up with preview stream");
-            socket.sendText(client->auth.send(response).dump());
+            sendControl(*client, socket, response);
         } catch (const std::exception& e) {
             log("Warning", std::string("Connection rejected: ") + e.what());
             socket.close(1008, "Invalid or unauthorized request");
@@ -290,8 +356,12 @@ struct Server::Impl {
                         const auto key = randomSecret();
                         server = std::make_unique<ix::WebSocketServer>(port, "0.0.0.0", 4, 4, 5, AF_INET, 15);
                         server->disablePerMessageDeflate();
-                        server->setOnClientMessageCallback([this, key](auto connection, auto& socket, const auto& msg) {
-                            message(connection, socket, msg, key);
+                        server->setOnConnectionCallback([this, key](std::weak_ptr<ix::WebSocket> weak, auto connection) {
+                            const auto socket = weak.lock();
+                            if (!socket) return;
+                            socket->setOnMessageCallback([this, key, weak, connection](const auto& msg) {
+                                if (auto active = weak.lock()) message(connection, *active, msg, key, weak);
+                            });
                         });
                         auto result = server->listen();
                         if (!result.first) throw std::runtime_error(result.second);
@@ -395,8 +465,8 @@ struct Server::Impl {
         ix::uninitNetSystem();
     }
 };
-Server::Server(ControlQueue& queue, const std::filesystem::path& settings)
-    : impl_(std::make_unique<Impl>(queue, settings)) {}
+Server::Server(ControlQueue& queue, const Mailbox& mailbox, const std::filesystem::path& settings)
+    : impl_(std::make_unique<Impl>(queue, mailbox, settings)) {}
 Server::~Server() = default;
 void Server::start(int port) {
     if (port < 1024 || port > 65535) return;

@@ -103,7 +103,8 @@ private:
     void captureControls(const Snapshot&);
     void sequence(const Snapshot&);
     void zwoRecording(const Snapshot&);
-    void startRecording();
+    void startRecording(bool singleFrame = false);
+    void recordingFormat();
     std::uint64_t recordingCommand_{};
     void stackControls(const Snapshot&);
     void stackLevels(const Snapshot&);
@@ -139,6 +140,7 @@ private:
     bool autoFocusPoint_{};
     int focusStep_{1};
     FocusTarget focusTarget_;
+    bool focusResizing_{};
     DisplayedFrameRate displayedFps_;
     bool automaticLayout_{true};
     WorkspaceLayout layoutKind_{WorkspaceLayout::Wide};

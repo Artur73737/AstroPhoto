@@ -4,11 +4,12 @@
 #include <filesystem>
 namespace astro {
 class ControlQueue;
+class Mailbox;
 }
 namespace astro::remote {
 class Server {
 public:
-    Server(ControlQueue&, const std::filesystem::path& settings);
+    Server(ControlQueue&, const Mailbox&, const std::filesystem::path& settings);
     ~Server();
     void start(int port);
     void stop();

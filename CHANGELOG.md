@@ -8,6 +8,23 @@ bundled under one GitHub release tag.
 
 ## [Unreleased]
 
+## [0.10.10] - 2026-12-07
+
+- Prioritize remote camera controls and serve binary Live View previews off the
+  desktop UI queue. Skip retransmission of unchanged Live View frames.
+- Android Remote 0.4.9 shows server latency beside the camera name and keeps
+  Live View status, camera zoom controls and the histogram on one row.
+- The mode carousel highlights during scrolling, the camera option selector
+  snaps to entries, and camera notifications dismiss after three seconds or a swipe.
+- The Android shutter ring shows elapsed exposure for stills and ZWO Live View
+  above 300 ms. Primary camera controls provide haptic feedback.
+- Windows can save one native ZWO frame as SER, FITS, PNG or TIFF directly from
+  Camera settings.
+- The Windows Point Focus measurement area preserves the preview aspect ratio
+  and can cover the entire image.
+- Solved images label stars from the IAU Catalog of Star Names, in both
+  plate-only and True North modes.
+
 ## [0.10.9] - 2026-12-05
 
 - Windows can capture a scientific ZWO still for plate solving. Capture and solve

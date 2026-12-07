@@ -19,7 +19,7 @@ typealias RemoteState = com.astrophoto.model.RemoteState
 
 /** One bounded preview request at a time. Commands are never automatically replayed. */
 class RemoteRepository(private val scope: CoroutineScope, private val sessionActive: (Boolean) -> Unit = {}) {
-    private val client = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val client = OkHttpClient.Builder().socketFactory(LowLatencySocketFactory).pingInterval(15, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
     private val mutable = MutableStateFlow(RemoteState())
     val state = mutable.asStateFlow()
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonElement>>()
@@ -67,6 +67,8 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                                     val id = payload["id"]?.jsonPrimitive?.longOrNull
                                     val request = pending.remove(id)
                                     if (payload.containsKey("error")) { val error = IllegalStateException(payload.text("error")); request?.completeExceptionally(error); pendingImages.remove(id)?.completeExceptionally(error) }
+                                    else if (payload.flag("image_unchanged"))
+                                        pendingImages.remove(id)?.complete(payload to ByteArray(0))
                                     else request?.complete(payload["result"] ?: JsonNull)
                                 }
                             }
@@ -120,13 +122,13 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
         imageMutex.lock()
         try {
             check(state.value.authenticated) { "Pair with the PC first" }
-            val interval = if (tool == "preview_live" && state.value.settings.flag("turbo_live_stream")) 16 else 130
+            val interval = if (tool == "preview_live" && state.value.settings.flag("turbo_live_stream")) 16 else 33
             delay((interval - (System.nanoTime() - lastImageRequest) / 1_000_000).coerceAtLeast(0)); lastImageRequest = System.nanoTime()
             val id = ids.incrementAndGet(); val reply = CompletableDeferred<Pair<JsonObject, ByteArray>>(); pendingImages[id] = reply
             try {
                 synchronized(sendLock) { check(socket?.send(session!!.send(buildJsonObject { put("id", id); put("tool", tool); put("arguments", arguments) })) == true) { "Disconnected" } }
                 val (metadata, bytes) = withTimeout(15000) { reply.await() }
-                return metadata to decodePreviewBytes(bytes)
+                return metadata to if (bytes.isEmpty()) null else decodePreviewBytes(bytes)
             } finally { pendingImages.remove(id) }
         } finally { imageMutex.unlock() }
     }
@@ -216,12 +218,22 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                 val tools = request("tools").jsonArray
                 mutable.update { it.copy(schema = schema, tools = tools) }
                 var lastResolution = 0
+                var lastPreviewSource = ""
+                var lastSettings = System.nanoTime()
+                var lastAnalysis = 0L
                 launch {
                     var cameraWasConnected = false
                     while (isActive && state.value.authenticated) {
                         try {
+                            val sent = System.nanoTime()
                             val update = request("get_state").jsonObject
-                            mutable.update { it.copy(snapshot = update.obj("state"), snapshotSampleNanos = System.nanoTime(), ui = update.obj("ui")) }
+                            val received = System.nanoTime()
+                            val measured = ((received - sent + 500_000L) / 1_000_000L).toInt()
+                            mutable.update {
+                                val smoothed = it.serverRoundTripMs?.let { previous -> (3 * previous + measured + 2) / 4 } ?: measured
+                                it.copy(snapshot = update.obj("state"), snapshotSampleNanos = received, ui = update.obj("ui"),
+                                    serverRoundTripMs = smoothed)
+                            }
                             val current = state.value
                             val connectedNow = current.snapshot.flag("connected")
                             if (connectedNow && !cameraWasConnected && !current.snapshot.flag("live_view") &&
@@ -232,6 +244,7 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            mutable.update { it.copy(serverRoundTripMs = null) }
                             delay(500)
                         }
                         delay(if (foreground) 180 else 2000)
@@ -257,36 +270,44 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                             }
                         }
                     }
-                    if (tick % 20 == 0) {
+                    if (started - lastSettings >= 2_500_000_000L) {
+                        lastSettings = started
                         val settings = request("get_settings").jsonObject.obj("config")
                         mutable.update { it.copy(settings = settings) }
                     }
                     if (state.value.snapshot.flag("live_view")) {
                         val resolution = previewMaxEdge
+                        val source = previewSource
                         val preview = try { imageRequest("preview_live", buildJsonObject {
-                            put("processed", previewSource == "live")
+                            put("processed", source == "live")
+                            if (resolution == lastResolution && source == lastPreviewSource) put("after_revision", lastRevision)
                             put("max_edge", resolution)
                         }) }
                         catch (e: IllegalStateException) {
                             // EVF/processed texture may briefly be unavailable after a property
                             // change or capture. Keep the last frame and retry without UI churn.
-                            if (e.message in listOf("No preview available", "No active Live View frame")) { delay(150); continue }
+                            if (e.message in listOf("No preview available", "No active Live View frame", "Preview skipped while socket is busy", "Preview request already pending")) { delay(40); continue }
                             throw e
                         }
                         val (metadata, bitmap) = preview
                         val revision = metadata.text("revision")
-                        if (bitmap != null && (revision.isEmpty() || revision != lastRevision || resolution != lastResolution)) {
+                        if (bitmap != null && (revision.isEmpty() || revision != lastRevision || resolution != lastResolution || source != lastPreviewSource)) {
                             frames++
                             lastRevision = revision
                             lastResolution = resolution
+                            lastPreviewSource = source
                             mutable.update { it.copy(image = bitmap, error = if (it.error == pollingError) null else it.error) }
                             pollingError = null
                         }
-                        if (tick % 10 == 0) runCatching { request("get_analysis", buildJsonObject { put("source", "live") }).jsonObject }.getOrNull()?.let { analysis -> mutable.update { it.copy(analysis = analysis) } }
+                        if (started - lastAnalysis >= 250_000_000L) {
+                            lastAnalysis = started
+                            runCatching { request("get_analysis", buildJsonObject { put("source", "live") }).jsonObject }
+                                .getOrNull()?.let { analysis -> mutable.update { it.copy(analysis = analysis) } }
+                        }
                     } else mutable.update { it.copy(fps = 0f) }
                     val elapsed = (System.nanoTime() - frameWindow) / 1e9
                     if (elapsed >= 1) { val fps = (frames / elapsed).toFloat(); mutable.update { it.copy(fps = fps) }; frames = 0; frameWindow = System.nanoTime() }
-                    val interval = if (state.value.settings.flag("turbo_live_stream")) 16 else 125
+                    val interval = if (state.value.settings.flag("turbo_live_stream")) 16 else 33
                     delay((interval - (System.nanoTime() - started) / 1_000_000).coerceAtLeast(1))
                 }
             } catch (e: CancellationException) { throw e }

@@ -439,7 +439,7 @@ int run(const RunOptions& options) {
             {{"method", "true_north"}, {"params", {{"action", "demo"}, {"degrees", options.northDemo}, {"run", true}}}},
             {});
     std::unique_ptr<astro::remote::Server> remoteServer;
-    if (!options.smoke) remoteServer = std::make_unique<astro::remote::Server>(*control, folder / "remote.json");
+    if (!options.smoke) remoteServer = std::make_unique<astro::remote::Server>(*control, mailbox, folder / "remote.json");
     if (remoteServer && options.remotePort) remoteServer->start(options.remotePort);
     // Explicit, opt-in fixture for physical Android instrumentation. Never log
     // the one-time secret; remove it on authentication, expiry or shutdown.
@@ -668,20 +668,6 @@ int run(const RunOptions& options) {
                 if (remoteRequest.value("method", std::string{}) == "remote_preview") {
                     const auto source = remoteRequest.at("params").value("source", std::string("raw_live"));
                     const auto current = mailbox.snapshot();
-                    if (source == "raw_live") {
-                        if (!current.liveView || current.frame.jpeg.empty())
-                            throw std::runtime_error("No active Live View frame");
-                        const auto& crop = current.frame.previewRegion;
-                        auto header = astro::ControlJson{{"format", "jpeg"},
-                                                         {"turbo", ui.controlConfig().turboLiveStream},
-                                                         {"revision", current.frame.revision},
-                                                         {"crop", {crop.x, crop.y, crop.width, crop.height}}}
-                                          .dump() +
-                                      "\n";
-                        header.append(reinterpret_cast<const char*>(current.frame.jpeg.data()),
-                                      current.frame.jpeg.size());
-                        return header;
-                    }
                     if (source != "capture" && source != "live" && source != "stack")
                         throw std::invalid_argument("Invalid remote preview source");
                     if (source == "stack" && !mailbox.snapshot().stack.preview)
@@ -706,6 +692,7 @@ int run(const RunOptions& options) {
                     }
                     return astro::ControlJson{{"format", "rgba"},
                                               {"turbo", ui.controlConfig().turboLiveStream},
+                                              {"render_revision", source == "live" ? texture.processedFrames : 0},
                                               {"width", width},
                                               {"height", height},
                                               {"revision", source == "stack"  ? stackTexture.revision

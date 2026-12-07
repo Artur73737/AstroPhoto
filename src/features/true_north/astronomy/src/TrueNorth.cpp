@@ -77,6 +77,23 @@ Horizontal observed(Sky s, const Observation& o) {
                     0, 0, o.pressure, o.temperature, o.humidity, .55, &az, &z, &ha, &dec, &ra, &eo));
     return {wrap(az / r), 90 - z / r};
 }
+std::vector<NamedStar> namedStarsInField(const Wcs& w) {
+    struct CatalogStar {
+        std::string_view name;
+        Sky sky;
+    };
+    static constexpr CatalogStar catalog[]{
+#include "NamedStars.inc"
+    };
+    std::vector<NamedStar> stars;
+    for (const auto& star : catalog) {
+        const auto pixel = pixelAt(w, star.sky);
+        if (pixel && pixel->x >= .5 && pixel->x <= w.width + .5 &&
+            pixel->y >= .5 && pixel->y <= w.height + .5)
+            stars.push_back({star.name, *pixel});
+    }
+    return stars;
+}
 std::optional<Pixel> celestialPole(const Wcs& w, const Observation& o) {
     double tt1, tt2, tai1, tai2, ra, dec, matrix[3][3], axis[3]{0, 0, 1}, icrs[3];
     check(eraUtctai(o.utc1, o.utc2, &tai1, &tai2));

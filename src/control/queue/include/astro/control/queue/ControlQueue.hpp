@@ -11,7 +11,9 @@ class ControlQueue {
 public:
     explicit ControlQueue(std::size_t capacity = 32) : capacity_(capacity) {}
     ~ControlQueue() { close(); }
-    std::string request(std::string, std::chrono::milliseconds timeout = std::chrono::seconds(5));
+    enum class Priority { Control, Preview };
+    std::string request(std::string, std::chrono::milliseconds timeout = std::chrono::seconds(5),
+                        Priority priority = Priority::Control);
     void pump(const std::function<std::string(const std::string&)>&);
     void close();
 
@@ -23,7 +25,7 @@ private:
         bool claimed{}, cancelled{};
     };
     std::mutex mutex_;
-    std::deque<std::shared_ptr<Request>> pending_;
+    std::deque<std::shared_ptr<Request>> pending_, previews_;
     std::size_t capacity_;
     bool closed_{};
 };

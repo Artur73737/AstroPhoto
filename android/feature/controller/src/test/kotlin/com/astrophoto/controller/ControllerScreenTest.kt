@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.astrophoto.network.RemoteRepository
+import com.astrophoto.network.RemoteState
+import com.astrophoto.controller.chrome.CameraNotice
 import com.astrophoto.designsystem.AstroTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +51,24 @@ class ControllerScreenTest {
         compose.onNodeWithText("Advanced").assertIsDisplayed()
         compose.onNodeWithText("Tools").assertIsDisplayed()
         compose.onNodeWithText("Preview source").assertExists()
+    }
+
+    @Test fun cameraNotificationExpiresAfterThreeSeconds() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { AstroTheme { CameraNotice(RemoteState(error = "Test notice"), {}) } }
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("camera-notice").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(2500)
+        compose.onNodeWithTag("camera-notice").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithTag("camera-notice").assertDoesNotExist()
+    }
+
+    @Test fun cameraNotificationCanBeSwipedAway() {
+        compose.setContent { AstroTheme { CameraNotice(RemoteState(error = "Test notice"), {}) } }
+        compose.onNodeWithTag("camera-notice").assertIsDisplayed()
+        compose.onNodeWithTag("camera-notice").performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("camera-notice").assertDoesNotExist()
     }
 
     private fun screenshot(name: String) {

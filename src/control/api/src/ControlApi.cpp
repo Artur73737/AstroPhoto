@@ -80,7 +80,8 @@ J uiState(const ui::ControlState& s) {
             {"auto_scroll", s.autoScroll},
             {"panels", panels},
             {"focus_target",
-             {{"enabled", s.target.enabled}, {"u", s.target.u}, {"v", s.target.v}, {"revision", s.target.revision}}},
+             {{"enabled", s.target.enabled}, {"u", s.target.u}, {"v", s.target.v}, {"revision", s.target.revision},
+              {"size", s.target.size}, {"area_percent", s.target.areaPercent}}},
             {"error", s.error},
             {"sections", s.sections},
             {"focus_scroll_y", s.focusScroll}};
@@ -488,7 +489,20 @@ ControlJson ControlApi::call(const J& request, const std::function<J(const J&)>&
         }
         if (p.contains("focus_target")) {
             const auto& t = p.at("focus_target");
-            keys(t, {"enabled", "u", "v"});
+            keys(t, {"enabled", "u", "v", "size", "area_percent"});
+            if (t.contains("size")) {
+                const int size = integer(t.at("size"));
+                if (size < FocusTarget::minSize || size > FocusTarget::maxSize)
+                    throw std::invalid_argument("Focus area size must be 8–512 pixels");
+                u.target.size = size;
+                u.target.areaPercent = 0;
+            }
+            if (t.contains("area_percent")) {
+                const auto percent = t.at("area_percent").get<float>();
+                if (!std::isfinite(percent) || percent < 0 || percent > 100)
+                    throw std::invalid_argument("Focus area percentage must be between 0 and 100");
+                u.target.areaPercent = percent;
+            }
             u.target.enabled = t.value("enabled", true);
             u.target.u = t.value("u", u.target.u);
             u.target.v = t.value("v", u.target.v);

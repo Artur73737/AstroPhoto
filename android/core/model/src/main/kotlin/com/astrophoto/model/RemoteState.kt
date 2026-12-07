@@ -11,5 +11,6 @@ data class RemoteState(
     val image: Bitmap? = null, val thumbnail: Bitmap? = null, val fps: Float = 0f,
     val logs: JsonElement? = null, val analysis: JsonObject = JsonObject(emptyMap()),
     val captureAnalysis: JsonObject = JsonObject(emptyMap()),
-    val error: String? = null, val busy: Boolean = false
+    val error: String? = null, val busy: Boolean = false,
+    val serverRoundTripMs: Int? = null
 )

@@ -37,6 +37,23 @@ class StreamExposureTest {
         assertNull(read(.5, false, true).activeExposureProgress())
         assertNull(read(1.0, true, false).activeExposureProgress())
     }
+    @Test fun shutterRingUses300MillisecondThresholdForStillsAndZwoLiveView() {
+        fun shot(seconds: Double, active: Boolean = true) = state().copy(snapshot = buildJsonObject {
+            put("sequence", buildJsonObject {
+                put("state", "Running")
+                put("exposure_active", active)
+                put("exposure_seconds", seconds)
+                put("exposure_elapsed", .1)
+            })
+        })
+        val sample = 1_100_000_000L
+        assertNull(shot(.3).shutterExposureProgress(sample))
+        assertNull(shot(.4, active = false).shutterExposureProgress(sample))
+        assertEquals(.5f, shot(.4).shutterExposureProgress(sample)?.fraction)
+        assertNull(state(.3).shutterExposureProgress(sample))
+        assertEquals(.5f, state(.4).shutterExposureProgress(sample)?.fraction)
+    }
+
     @Test fun recordingLocksCameraUntilFinalization() {
         val recording = state().copy(snapshot = buildJsonObject {
             put("frame_capture", buildJsonObject { put("active", true); put("finishing", true) })

@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +39,9 @@ import kotlinx.serialization.json.*
 private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs }
 
 @Composable fun ControllerScreen(repository: RemoteRepository, generalExtras: (@Composable () -> Unit)? = null) {
+    val haptics = LocalHapticFeedback.current
+    fun tap() = haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    fun select() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     val state by repository.state.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf(CameraSheet.None) }
     var requested by rememberSaveable { mutableStateOf(CameraMode.Photo.name) }
@@ -70,6 +75,7 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
     LaunchedEffect(state.settings["focus_peaking"]) { repository.processedPreview(state.settings.flag("focus_peaking")) }
     fun command(tool: String, action: String) = repository.command(tool, buildJsonObject { put("action", action) })
     fun perform() {
+        tap()
         when (action.action) {
             PrimaryAction.Photo -> { showCapture = false; repository.command("capture_single") }
             PrimaryAction.Sequence -> command("sequence_control", "start")
@@ -85,6 +91,7 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
         }
     }
     Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
         CameraWorkspace(
             header = {
                 Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -92,13 +99,19 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                         Icon(Icons.Outlined.Camera, null, tint = Color.LightGray, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(if (connected) state.snapshot.text("model") else if (state.authenticated) state.serverName else "AstroPhoto", color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(if (connected) state.snapshot.text("model") else if (state.authenticated) state.serverName else "AstroPhoto",
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    color = Color.White, style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (state.authenticated) ServerLatency(state.serverRoundTripMs)
+                            }
                             Text(cameraReadout(state), color = Color.LightGray, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     RecentPhotosButton(state, onClick = { sheet = CameraSheet.Gallery })
                     IconButton(
-                        onClick = { previewRotation = (previewRotation + 90) % 360 },
+                        onClick = { select(); previewRotation = (previewRotation + 90) % 360 },
                         modifier = Modifier.semantics { stateDescription = "Preview rotation ${previewRotation} degrees" }
                     ) {
                         Icon(Icons.Outlined.RotateRight, "Rotate preview 90 degrees", tint = Color.LightGray)
@@ -110,12 +123,6 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                 Box(modifier) {
                     if (mode == CameraMode.Stack) StackPreview(state, Modifier.fillMaxSize(), previewRotation)
                     else LivePreview(state, repository, mode.title, showCapture && !state.isZwo && mode == CameraMode.Photo, showHistogram, { sheet = CameraSheet.Connection }, Modifier.fillMaxSize(), showGrid, previewRotation)
-                    state.error?.let { error ->
-                        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp).background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(error, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                            IconButton(onClick = repository::clearError) { Icon(Icons.Outlined.Close, "Dismiss error", tint = MaterialTheme.colorScheme.onErrorContainer) }
-                        }
-                    }
                 }
             },
             status = { CameraStatus(state, mode) },
@@ -154,31 +161,37 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                         regulatorVisible = true
                         regulatorActivity++
                     },
-                ) { selectedParameterId = it }
+                ) {
+                    if (it != selectedParameter?.text("id")) select()
+                    selectedParameterId = it
+                }
             },
             shutter = {
-                ShutterControls(mode, action, secondary = {
+                ShutterControls(mode, action, state, secondary = {
                     when {
                         state.captureActive -> {
                             val paused = state.snapshot.obj("sequence").text("state") in listOf("Paused", "In pausa")
-                            IconButton(onClick = { command("sequence_control", if (paused) "resume" else "pause") }, enabled = !state.busy) { Icon(if (paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, if (paused) "Resume sequence" else "Pause sequence", tint = Color.White) }
+                            IconButton(onClick = { tap(); command("sequence_control", if (paused) "resume" else "pause") }, enabled = !state.busy) { Icon(if (paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, if (paused) "Resume sequence" else "Pause sequence", tint = Color.White) }
                         }
                         state.snapshot.obj("live_stack").flag("active") -> {
                             val paused = state.snapshot.obj("live_stack").flag("pause_requested")
-                            IconButton(onClick = { command("stack_control", if (paused) "resume" else "pause") }, enabled = !state.busy && !state.snapshot.obj("live_stack").flag("stopping")) { Icon(if (paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, if (paused) "Resume stack" else "Pause stack", tint = Color.White) }
+                            IconButton(onClick = { tap(); command("stack_control", if (paused) "resume" else "pause") }, enabled = !state.busy && !state.snapshot.obj("live_stack").flag("stopping")) { Icon(if (paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, if (paused) "Resume stack" else "Pause stack", tint = Color.White) }
                         }
                     }
                 }, perform = ::perform)
             },
             footer = {
-                CameraFooter(mode, { sheet = CameraSheet.General }, { sheet = CameraSheet.Mode }) {
+                CameraFooter(mode, { tap(); sheet = CameraSheet.General }, { tap(); sheet = CameraSheet.Mode }) {
                     ModeCarousel(CameraMode.available(state.isZwo), mode, !state.acquisitionActive && !state.busy) {
+                        if (it != mode) select()
                         requested = it.name
                         showCapture = false
                     }
                 }
             },
         )
+            CameraNotice(state, repository::clearError, Modifier.align(Alignment.BottomCenter))
+        }
     }
     val dismiss = { sheet = CameraSheet.None }
     when (sheet) {

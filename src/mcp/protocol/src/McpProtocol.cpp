@@ -143,7 +143,8 @@ Json uiSchema() {
          {"sections", {{"type", "object"}, {"additionalProperties", type("boolean")}}},
          {"focus_scroll_y", range("number", 0, 100000)},
          {"focus_target",
-          object({{"enabled", type("boolean")}, {"u", range("number", 0, 1)}, {"v", range("number", 0, 1)}})}});
+          object({{"enabled", type("boolean")}, {"u", range("number", 0, 1)}, {"v", range("number", 0, 1)},
+                  {"size", range("integer", 8, 512)}, {"area_percent", range("number", 0, 100)}})}});
 }
 Json catalog() {
     Json tools = Json::array();

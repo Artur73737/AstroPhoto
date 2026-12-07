@@ -32,6 +32,18 @@ void MainWindow::focusControls(const Snapshot& s) {
         }
         sameLineIfFits(tr("Azzera focus"));
         if (ImGui::Button(tr("Azzera focus"))) ++focusTarget_.revision;
+        if (selectFocus_) {
+            ImGui::SetNextItemWidth(-1);
+            float percent = focusTarget_.previewPercent(zoomImageWidth_, zoomImageHeight_);
+            if (ImGui::SliderFloat("##focus-area-size", &percent, 1.f, 100.f,
+                                   config_.language == "en" ? "Focus area: %.1f%%" : "Area focus: %.1f%%",
+                                   ImGuiSliderFlags_AlwaysClamp)) {
+                focusTarget_.areaPercent = percent;
+                ++focusTarget_.revision;
+            }
+            muted(config_.language == "en" ? "Click to place, then drag to size. Shift + wheel also resizes."
+                                           : "Clicca e trascina per dimensionare. Puoi usare anche Maiusc + rotella.");
+        }
         ImGui::EndDisabled();
         ImGui::BeginDisabled(!canDriveFocus(s) || !s.cameraModule.pointAutofocus);
         if (ImGui::Checkbox(tr("Autofocus sul punto"), &autoFocusPoint_)) {

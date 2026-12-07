@@ -69,7 +69,7 @@ std::string previewJpeg(PreviewPixels pixels, int maxEdge) {
     if (read != result.size()) throw std::runtime_error("Incomplete JPEG stream");
     return result;
 }
-std::string cameraJpeg(const std::string& jpeg, const LiveFrame& frame, int maxEdge) {
+std::string cameraJpeg(std::string_view jpeg, const LiveFrame& frame, int maxEdge) {
     if (jpeg.empty() || jpeg.size() > 8 * 1024 * 1024) throw std::runtime_error("No valid Live View JPEG available");
     check(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     struct Com {

@@ -1,6 +1,7 @@
 package com.astrophoto.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -11,9 +12,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.astrophoto.designsystem.displayName
 import com.astrophoto.network.*
@@ -57,7 +61,7 @@ fun CameraParameterStrip(
     }
     CenteredCameraPicker(
         list, ids.size, Modifier.fillMaxWidth(0.6f).testTag("camera-parameter-strip"),
-        onCenteredClick = { onCenteredClick() },
+        snap = true, onCenteredClick = { onCenteredClick() },
     ) { index ->
         Text(
             parameterName(parameters[index]),
@@ -76,6 +80,7 @@ private fun CenteredCameraPicker(
     modifier: Modifier,
     enabled: Boolean = true,
     itemFraction: Float = 0.46f,
+    snap: Boolean = false,
     onCenteredClick: (Int) -> Unit = {},
     item: @Composable (Int) -> Unit,
 ) {
@@ -83,8 +88,10 @@ private fun CenteredCameraPicker(
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         BoxWithConstraints(modifier.height(36.dp)) {
             val itemWidth = maxWidth * itemFraction
+            val fling = if (snap) rememberSnapFlingBehavior(list) else androidx.compose.foundation.gestures.ScrollableDefaults.flingBehavior()
             LazyRow(
                 state = list,
+                flingBehavior = fling,
                 modifier = Modifier.fillMaxSize().padding(top = 3.dp),
                 contentPadding = PaddingValues(horizontal = (maxWidth - itemWidth) / 2),
                 userScrollEnabled = enabled,
@@ -137,8 +144,10 @@ fun CameraParameterRegulator(
     val label = if (parameter.text("unit") == "us") exposureValue(actual, true)
     else parameter.text("label").takeIf { it.isNotBlank() }?.let { choiceLabel(parameter, it, true) }
         ?: parameterValue(parameter, actual)
+    val haptics = LocalHapticFeedback.current
     fun apply(value: Long, automatic: Boolean = false) {
         if (!enabled) return
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (state.isZwo) {
             val controlId = id.toIntOrNull() ?: return
             repository.command("camera_set_native_control", buildJsonObject {
@@ -157,13 +166,14 @@ fun CameraParameterRegulator(
     Surface(
         modifier = modifier.fillMaxWidth(0.6f).testTag("camera-parameter-regulator"),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "${parameterName(parameter)} · $label",
                     Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

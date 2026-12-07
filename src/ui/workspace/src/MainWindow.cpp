@@ -261,6 +261,12 @@ void MainWindow::single(const Snapshot& s) {
 }
 void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, Preview captured, DesktopArea desktop,
                         Preview stacked) {
+    if (recordingCommand_) {
+        if (auto result = mailbox_.result(recordingCommand_); result && result->finished) {
+            if (!result->error.empty()) error_ = result->error;
+            recordingCommand_ = 0;
+        }
+    }
     setLanguage(config_.language);
     mailbox_.setLogLanguage(config_.language);
     const bool running = active(s);

@@ -385,6 +385,7 @@ public:
     void send(Command);
     std::vector<Command> take();
     Snapshot snapshot() const;
+    LiveFrame livePreview() const;
     void publish(const Snapshot&);
     std::uint64_t submit(Command);
     std::uint64_t submitLatestControl(Command);

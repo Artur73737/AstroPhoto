@@ -36,6 +36,10 @@ std::vector<Command> Mailbox::take() {
     out.swap(commands_);
     return out;
 }
+LiveFrame Mailbox::livePreview() const {
+    std::lock_guard lock(mutex_);
+    return snapshot_.liveView ? snapshot_.frame : LiveFrame{};
+}
 Snapshot Mailbox::snapshot() const {
     std::lock_guard lock(mutex_);
     return snapshot_;

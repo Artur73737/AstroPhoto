@@ -25,17 +25,25 @@ import kotlin.math.abs
     val index = modes.indexOf(selected).coerceAtLeast(0)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = index)
     val dragged by list.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(selected, modes) { list.animateScrollToItem(index) }
+    val select by rememberUpdatedState(onSelect)
+    val nearest by remember(list) {
+        derivedStateOf {
+            val layout = list.layoutInfo
+            val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+            layout.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - center) }?.index
+        }
+    }
+    val highlighted = if (enabled && list.isScrollInProgress) modes.getOrNull(nearest ?: index) ?: selected else selected
+    LaunchedEffect(selected, modes) {
+        if (nearest != index) list.scrollToItem(index)
+    }
     LaunchedEffect(list, modes, enabled) {
         var userGesture = false
         snapshotFlow { list.isScrollInProgress to dragged }.collect { (scrolling, dragging) ->
             if (dragging) userGesture = true
             if (!scrolling && userGesture) {
                 userGesture = false
-                val layout = list.layoutInfo
-                val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
-                val nearest = layout.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - center) }
-                if (enabled && nearest != null) modes.getOrNull(nearest.index)?.let(onSelect)
+                if (enabled) nearest?.let(modes::getOrNull)?.let(select)
             }
         }
     }
@@ -47,8 +55,8 @@ import kotlin.math.abs
             verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
             itemsIndexed(modes, key = { _, mode -> mode.name }) { _, mode ->
                 Box(Modifier.width(itemWidth).height(44.dp).selectable(mode == selected, enabled, Role.Tab) { onSelect(mode) }
-                    .padding(vertical = 5.dp).background(if (mode == selected) AstroCyan else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(mode.title, color = if (mode == selected) Color.Black else Color.White.copy(alpha = if (enabled) .85f else .5f), style = MaterialTheme.typography.labelLarge)
+                    .padding(vertical = 5.dp).background(if (mode == highlighted) AstroCyan else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(mode.title, color = if (mode == highlighted) Color.Black else Color.White.copy(alpha = if (enabled) .85f else .5f), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -80,8 +81,8 @@ import java.util.Locale
                             }
                         }
                         }
-                        if (showHistogram) HistogramOverlay(if (captureView) state.captureAnalysis else state.analysis, Modifier.align(Alignment.TopEnd).padding(8.dp).size(112.dp, 64.dp))
-                        if (mode == "Focus" && !captureView && (autoPoint || state.ui.flag("select_focus"))) {
+                        if (mode == "Focus" && !captureView && (autoPoint || state.ui.flag("select_focus")) &&
+                            (!autoPoint || pointAf.text("phase") !in listOf("complete", "failed", "cancelled"))) {
                             val reading = state.analysis.obj("focus")
                             val text = if(autoPoint) pointAf.text("detail").ifEmpty { "Tap a point for camera autofocus · 1×" } else if (reading.flag("valid")) "Point ${reading.text("score")} · Best ${reading.text("best")}\n${if (reading.flag("near_best")) "Near measured best" else "Turn the focus ring to compare"}" else "Tap a point to measure focus"
                             Text(text, style = MaterialTheme.typography.labelSmall, color = if(autoPoint && pointAf.text("phase") == "complete") Color(0xFF70EEA0) else AstroCyan, modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, bottom = 72.dp).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(8.dp)).padding(8.dp))
@@ -101,11 +102,37 @@ import java.util.Locale
                     !connected -> "CAMERA DISCONNECTED"
                     else -> "LIVE VIEW STOPPED"
                 }
-                Text(sourceLabel, color = AstroCyan, style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.TopStart).padding(12.dp).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(8.dp)).padding(6.dp))
-                Row(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 48.dp).background(Color.Black.copy(alpha = .75f), CircleShape).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    state.snapshot.obj("camera_module").array("zoom_ratios").forEach { ratio ->
-                        val selected = state.snapshot.obj("frame").text("zoom") == ratio.jsonPrimitive.content
-                        FilterChip(selected = selected, onClick = { repository.command("live_zoom", json("ratio" to ratio)) }, enabled = live && state.canChangeCamera && (!autoPoint || ratio.jsonPrimitive.content == "1"), label = { Text("${ratio.jsonPrimitive.content}×") })
+                Row(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        Text(sourceLabel, color = AstroCyan, style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("live-view-status").background(Color.Black.copy(alpha = .7f), RoundedCornerShape(8.dp)).padding(6.dp))
+                    }
+                    val ratios = state.snapshot.obj("camera_module").array("zoom_ratios")
+                    if (ratios.isNotEmpty()) {
+                        Row(
+                            Modifier.testTag("live-view-zoom").background(Color.Black.copy(alpha = .75f), CircleShape).padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ratios.forEach { ratio ->
+                                val value = ratio.jsonPrimitive.content
+                                val selected = state.snapshot.obj("frame").text("zoom") == value
+                                FilterChip(selected = selected,
+                                    onClick = { repository.command("live_zoom", json("ratio" to ratio)) },
+                                    enabled = live && state.canChangeCamera && (!autoPoint || value == "1"),
+                                    label = { Text("${value}×") })
+                            }
+                        }
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        if (showHistogram && (if (captureView) state.thumbnail != null else state.image != null)) {
+                            HistogramOverlay(if (captureView) state.captureAnalysis else state.analysis,
+                                Modifier.testTag("live-view-histogram").padding(start = 4.dp).widthIn(max = 112.dp).fillMaxWidth().height(48.dp))
+                        }
                     }
                 }
             }

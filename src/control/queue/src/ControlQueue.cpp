@@ -1,7 +1,7 @@
 #include <astro/control/queue/ControlQueue.hpp>
 #include <stdexcept>
 namespace astro {
-std::string ControlQueue::request(std::string text, std::chrono::milliseconds timeout) {
+std::string ControlQueue::request(std::string text, std::chrono::milliseconds timeout, Priority priority) {
     if (timeout <= std::chrono::milliseconds::zero()) throw std::invalid_argument("Invalid request timeout");
     auto r = std::make_shared<Request>();
     r->text = std::move(text);
@@ -10,8 +10,9 @@ std::string ControlQueue::request(std::string text, std::chrono::milliseconds ti
     {
         std::lock_guard lock(mutex_);
         if (closed_) throw std::runtime_error("Application is closing");
-        if (pending_.size() >= capacity_) throw std::runtime_error("UI control queue is full");
-        pending_.push_back(r);
+        if (pending_.size() + previews_.size() >= capacity_)
+            throw std::runtime_error("UI control queue is full");
+        (priority == Priority::Control ? pending_ : previews_).push_back(r);
     }
     if (future.wait_until(r->deadline) != std::future_status::ready) {
         std::lock_guard lock(mutex_);
@@ -28,9 +29,10 @@ void ControlQueue::pump(const std::function<std::string(const std::string&)>& ha
         std::shared_ptr<Request> r;
         {
             std::lock_guard lock(mutex_);
-            if (closed_ || pending_.empty()) return;
-            r = pending_.front();
-            pending_.pop_front();
+            if (closed_ || (pending_.empty() && previews_.empty())) return;
+            auto& lane = pending_.empty() ? previews_ : pending_;
+            r = lane.front();
+            lane.pop_front();
             if (r->cancelled || std::chrono::steady_clock::now() >= r->deadline) continue;
             r->claimed = true;
         }
@@ -42,13 +44,15 @@ void ControlQueue::pump(const std::function<std::string(const std::string&)>& ha
     }
 }
 void ControlQueue::close() {
-    std::deque<std::shared_ptr<Request>> pending;
+    std::deque<std::shared_ptr<Request>> pending, previews;
     {
         std::lock_guard lock(mutex_);
         closed_ = true;
         pending.swap(pending_);
+        previews.swap(previews_);
     }
-    for (auto& r : pending)
-        r->reply.set_exception(std::make_exception_ptr(std::runtime_error("Application is closing")));
+    const auto error = std::make_exception_ptr(std::runtime_error("Application is closing"));
+    for (auto* lane : {&pending, &previews})
+        for (auto& r : *lane) r->reply.set_exception(error);
 }
 }  // namespace astro

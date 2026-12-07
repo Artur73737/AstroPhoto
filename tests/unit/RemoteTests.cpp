@@ -188,7 +188,8 @@ TEST(RemoteMedia, PreservesCameraModulePreviewCropForTenTimesZoom) {
 TEST(RemoteServer, RealSocketPairingCatalogReplayAndRestart) {
     astro::ControlQueue queue;
     auto settings = std::filesystem::temp_directory_path() / (randomSecret() + ".json");
-    Server server(queue, settings);
+    astro::Mailbox mailbox;
+    Server server(queue, mailbox, settings);
     const int port = ix::getFreePort();
     server.start(port);
     ASSERT_TRUE(eventually([&] { return server.status().running; })) << server.status().error;
