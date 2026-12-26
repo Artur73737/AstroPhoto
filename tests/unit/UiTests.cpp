@@ -401,13 +401,24 @@ TEST(ImGuiWorkspace, NarrowPreviewPlacesFocusBelowImage) {
     EXPECT_LE(preview->Pos.y + preview->Size.y, controls->Pos.y);
     EXPECT_NEAR(preview->Pos.x, controls->Pos.x, 1);
 }
-TEST(ImGuiDesktop, RoundedStyleSurvivesThemeChange) {
+TEST(ImGuiDesktop, CompactControlsKeepNativeImGuiThemes) {
     UiContext context(1600, 900);
-    EXPECT_GT(ImGui::GetStyle().FrameRounding, 0);
-    EXPECT_GT(ImGui::GetStyle().WindowRounding, 0);
-    astro::ui::applyTheme(true);
-    EXPECT_GT(ImGui::GetStyle().FrameRounding, 0);
-    EXPECT_GT(ImGui::GetStyle().WindowRounding, 0);
+    for (bool light : {false, true}) {
+        ImGuiStyle native;
+        if (light)
+            ImGui::StyleColorsLight(&native);
+        else
+            ImGui::StyleColorsDark(&native);
+        astro::ui::applyTheme(light);
+        const auto& style = ImGui::GetStyle();
+        EXPECT_EQ(style.FrameRounding, native.FrameRounding);
+        EXPECT_EQ(style.WindowRounding, native.WindowRounding);
+        EXPECT_LT(style.FramePadding.y, native.FramePadding.y);
+        EXPECT_LT(style.ItemSpacing.y, native.ItemSpacing.y);
+        for (int i = 0; i < ImGuiCol_COUNT; ++i)
+            EXPECT_EQ(ImGui::ColorConvertFloat4ToU32(style.Colors[i]),
+                      ImGui::ColorConvertFloat4ToU32(native.Colors[i]));
+    }
 }
 TEST(ImGuiWorkspace, LiveStackIsAModeInsideImageWithoutAnotherDockPanel) {
     for (const auto size : {ImVec2{1920, 1080}, ImVec2{640, 600}}) {
@@ -438,3 +449,94 @@ TEST(ImGuiWorkspace, LiveStackIsAModeInsideImageWithoutAnotherDockPanel) {
     }
 }
 }  // namespace
+
+TEST(ImGuiWorkspace, TaskNavigationKeepsCameraIdleAndRestoresStudioDocks) {
+    using astro::ui::Workspace;
+    for (auto size : {ImVec2{640, 480}, ImVec2{1280, 720}, ImVec2{1920, 1080}}) {
+        UiContext context(size.x, size.y);
+        astro::Mailbox mailbox;
+        astro::ui::MainWindow ui(mailbox, {});
+        context.render(ui);
+        ui.automaticLayout(false);
+        ImGui::DockBuilderDockWindow("###Camera", panel("###LiveView")->DockId);
+        context.render(ui);
+        for (auto page : {Workspace::Capture, Workspace::Focus, Workspace::Stack, Workspace::Sequence,
+                          Workspace::Session, Workspace::Log, Workspace::Studio}) {
+            ui.openWorkspace(page);
+            context.render(ui);
+            ASSERT_EQ(ui.workspace(), page);
+            if (page == Workspace::Focus) EXPECT_TRUE(ui.controlState().viewLive);
+            if (page == Workspace::Stack) EXPECT_TRUE(ui.controlState().viewStack);
+            if (page == Workspace::Sequence) EXPECT_FALSE(ui.controlState().viewStack);
+            EXPECT_TRUE(mailbox.take().empty());
+            const ImRect bounds({0, 0}, size);
+            for (auto* child : GImGui->Windows)
+                if (child->Active && !child->Hidden && child->ParentWindow == panel("###Toolbar"))
+                    EXPECT_TRUE(bounds.Contains(child->Rect())) << child->Name;
+        }
+        EXPECT_EQ(panel("###Camera")->DockId, panel("###LiveView")->DockId);
+    }
+}
+TEST(ImGuiWorkspace, FullImageAndRemoteViewChangesLeaveCaptureSettingsUntouched) {
+    using astro::ui::Workspace;
+    UiContext context(1440, 900);
+    astro::Mailbox mailbox;
+    astro::ui::MainWindow ui(mailbox, {});
+    ui.openWorkspace(Workspace::Capture);
+    context.render(ui);
+    auto activeChild = [](const char* name) {
+        for (auto* child : GImGui->Windows)
+            if (child->Active && !child->Hidden && std::string(child->Name).find(name) != std::string::npos)
+                return true;
+        return false;
+    };
+    ASSERT_TRUE(activeChild("##inspector"));
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_F11, true);
+    context.render(ui);
+    EXPECT_FALSE(activeChild("##inspector"));
+    EXPECT_TRUE(activeChild("Preview_"));
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_F11, false);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    context.render(ui);
+    EXPECT_TRUE(activeChild("##inspector"));
+    auto state = ui.controlState();
+    state.viewStack = true;
+    ui.controlState(state);
+    context.render(ui);
+    EXPECT_EQ(ui.workspace(), Workspace::Stack);
+    EXPECT_TRUE(activeChild("Stack controls"));
+    EXPECT_TRUE(mailbox.take().empty());
+}
+
+TEST(ImGuiWorkspace, TabClickAndFullImageReturnToSelectedTask) {
+    using astro::ui::Workspace;
+    UiContext context(1440, 900);
+    astro::Mailbox mailbox;
+    astro::ui::MainWindow ui(mailbox, {});
+    ui.openWorkspace(Workspace::Capture);
+    context.render(ui);
+    auto* toolbar = panel("###Toolbar");
+    ASSERT_NE(toolbar, nullptr);
+    auto* tabs = GImGui->TabBars.GetByKey(toolbar->GetID("##workspace"));
+    ASSERT_NE(tabs, nullptr);
+    ASSERT_GE(tabs->Tabs.Size, 3);
+    const auto& stack = tabs->Tabs[2];
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(tabs->BarRect.Min.x + stack.Offset + stack.Width / 2, tabs->BarRect.GetCenter().y);
+    context.render(ui);
+    ASSERT_EQ(GImGui->HoveredId, stack.ID)
+        << io.MousePos.x << " " << io.MousePos.y << " " << (GImGui->HoveredWindow ? GImGui->HoveredWindow->Name : "-");
+    io.AddMouseButtonEvent(0, true);
+    context.render(ui);
+    io.AddMouseButtonEvent(0, false);
+    context.render(ui);
+    ASSERT_EQ(ui.workspace(), Workspace::Stack);
+    for (int n = 0; n < 2; ++n) {
+        io.AddKeyEvent(ImGuiKey_F11, true);
+        context.render(ui);
+        io.AddKeyEvent(ImGuiKey_F11, false);
+        context.render(ui);
+    }
+    EXPECT_EQ(ui.workspace(), Workspace::Stack);
+    EXPECT_TRUE(mailbox.take().empty());
+}

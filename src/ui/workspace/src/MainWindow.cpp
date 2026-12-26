@@ -53,55 +53,17 @@ constexpr const char* logTitle = "Registro###Log";
 void applyTheme(bool light, bool night) {
     auto& s = ImGui::GetStyle();
     s = ImGuiStyle{};
-    ImGui::StyleColorsDark();
-    s.WindowPadding = {5, 5};
-    s.FramePadding = {4, 2};
-    s.ItemSpacing = {5, 3};
-    s.ItemInnerSpacing = {4, 3};
-    s.CellPadding = {3, 2};
-    s.WindowRounding = 8;
-    s.PopupRounding = 3;
-    s.ChildRounding = 5;
-    s.FrameRounding = 4;
-    s.GrabRounding = 4;
-    s.TabRounding = 4;
-    s.ScrollbarRounding = 6;
-    s.WindowBorderSize = 1;
-    s.ChildBorderSize = 1;
-    s.FrameBorderSize = 0;
-    s.TabBorderSize = 0;
-    s.DockingSeparatorSize = 3;
-    s.WindowMinSize = {32, 32};
-    s.ScrollbarSize = 13;
-    auto* c = s.Colors;
-    c[ImGuiCol_Text] = {0.87f, 0.88f, 0.89f, 1};
-    c[ImGuiCol_TextDisabled] = {0.51f, 0.56f, 0.59f, 1};
-    c[ImGuiCol_WindowBg] = {0.12f, 0.14f, 0.15f, 1};
-    c[ImGuiCol_ChildBg] = {0.10f, 0.12f, 0.13f, 1};
-    c[ImGuiCol_PopupBg] = {0.10f, 0.12f, 0.13f, 1};
-    c[ImGuiCol_Border] = {0.31f, 0.35f, 0.37f, 0.7f};
-    c[ImGuiCol_TitleBg] = {0.035f, 0.04f, 0.045f, 1};
-    c[ImGuiCol_TitleBgActive] = {0.12f, 0.23f, 0.36f, 1};
-    c[ImGuiCol_TitleBgCollapsed] = {0.07f, 0.08f, 0.09f, 1};
-    c[ImGuiCol_MenuBarBg] = {0.12f, 0.13f, 0.14f, 1};
-    c[ImGuiCol_FrameBg] = {0.13f, 0.20f, 0.29f, 1};
-    c[ImGuiCol_FrameBgHovered] = {0.20f, 0.31f, 0.43f, 1};
-    c[ImGuiCol_FrameBgActive] = {0.25f, 0.40f, 0.58f, 1};
-    c[ImGuiCol_Button] = {0.18f, 0.31f, 0.46f, 1};
-    c[ImGuiCol_ButtonHovered] = {0.25f, 0.43f, 0.65f, 1};
-    c[ImGuiCol_ButtonActive] = {0.23f, 0.48f, 0.77f, 1};
-    c[ImGuiCol_Header] = {0.15f, 0.25f, 0.37f, 1};
-    c[ImGuiCol_HeaderHovered] = {0.22f, 0.36f, 0.52f, 1};
-    c[ImGuiCol_HeaderActive] = {0.25f, 0.43f, 0.65f, 1};
-    c[ImGuiCol_Tab] = {0.09f, 0.12f, 0.16f, 1};
-    c[ImGuiCol_TabSelected] = {0.16f, 0.28f, 0.42f, 1};
-    c[ImGuiCol_TabHovered] = c[ImGuiCol_ButtonHovered];
-    c[ImGuiCol_CheckMark] = {0.35f, 0.64f, 1, 1};
-    c[ImGuiCol_SliderGrab] = c[ImGuiCol_CheckMark];
-    c[ImGuiCol_PlotHistogram] = {0.29f, 0.55f, 0.82f, 1};
-    c[ImGuiCol_DockingEmptyBg] = {0.28f, 0.35f, 0.38f, 1};
-    c[ImGuiCol_DockingPreview] = {0.27f, 0.50f, 0.78f, 0.7f};
-    if (light) ImGui::StyleColorsLight();
+    if (light && !night)
+        ImGui::StyleColorsLight();
+    else
+        ImGui::StyleColorsDark();
+    s.WindowPadding = {4, 4};
+    s.FramePadding = {4, 1};
+    s.ItemSpacing = {5, 2};
+    s.ItemInnerSpacing = {3, 2};
+    s.CellPadding = {3, 1};
+    s.ScrollbarSize = 11;
+    s.DockingSeparatorSize = 2;
     // Neutral, dark palette is converted to red by the final GPU display pass,
     // including hard-coded overlay colours and image textures.
     if (night)
@@ -167,6 +129,11 @@ void MainWindow::controlState(const ControlState& s) {
         s.selectedRow >= static_cast<int>(config_.sequence.size()) || !std::isfinite(s.target.u) ||
         !std::isfinite(s.target.v) || s.target.u < 0 || s.target.u > 1 || s.target.v < 0 || s.target.v > 1)
         throw std::invalid_argument("Invalid UI control state");
+    // A view change requested over MCP must reveal the requested image too.
+    if (s.panels != controlState().panels) openWorkspace(Workspace::Studio);
+    if (workspace_ != Workspace::Studio &&
+        (s.viewStack != viewStack_ || s.viewZwo != viewZwo_ || s.viewLive != viewLive_))
+        openWorkspace(s.viewZwo ? Workspace::North : s.viewStack ? Workspace::Stack : Workspace::Capture);
     viewLive_ = s.viewLive;
     showHistogram_ = s.histogram;
     selectFocus_ = s.selectFocus;
@@ -259,6 +226,110 @@ void MainWindow::single(const Snapshot& s) {
         error_ = e.what();
     }
 }
+void MainWindow::openWorkspace(Workspace page) {
+    workspace_ = page;
+    selectWorkspace_ = true;
+    imageOnly_ = inspectorHidden_ = false;
+    if (page == Workspace::Studio) return;
+    if (page == Workspace::Session || page == Workspace::Log) return;
+    viewStack_ = page == Workspace::Stack;
+    viewZwo_ = page == Workspace::North;
+    if (page == Workspace::Focus) viewLive_ = true;
+}
+
+void MainWindow::navigation(const Snapshot& s) {
+    const bool en = config_.language == "en";
+    const bool zwo = s.cameraModule.id == "zwo_asi";
+    const char* names[]{en ? "Capture" : "Scatto",
+                        "Focus",
+                        "Live Stack",
+                        zwo ? "ZWO Capture" : tr("Sequenza"),
+                        "Plate Solve",
+                        tr("Sessione"),
+                        tr("Registro"),
+                        "Studio"};
+    const bool canExpand = workspace_ != Workspace::Session && workspace_ != Workspace::Log && !viewZwo_;
+    if (!ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
+        if (canExpand && ImGui::IsKeyPressed(ImGuiKey_F11, false)) imageOnly_ = !imageOnly_;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) imageOnly_ = false;
+    }
+    if (imageOnly_) {
+        selectWorkspace_ = true;
+        return;
+    }
+    if (ImGui::BeginTabBar("##workspace", ImGuiTabBarFlags_FittingPolicyScroll)) {
+        const auto requested = workspace_;
+        const bool sync = std::exchange(selectWorkspace_, false);
+        for (int i = 0; i < IM_ARRAYSIZE(names); ++i) {
+            const auto page = Workspace(i);
+#ifndef ASTRO_WITH_ZWO
+            if (page == Workspace::North) continue;
+#endif
+            const auto title = std::string(names[i]) + "###page" + std::to_string(i);
+            if (ImGui::BeginTabItem(title.c_str(), nullptr,
+                                    sync && requested == page ? ImGuiTabItemFlags_SetSelected : 0)) {
+                if (!sync && page != workspace_) openWorkspace(page);
+                ImGui::EndTabItem();
+            }
+        }
+        ImGui::EndTabBar();
+    }
+}
+
+void MainWindow::workspaceBody(const Snapshot& s, Preview live, Preview captured, Preview stacked) {
+    const bool wide = ImGui::GetContentRegionAvail().x >= em(54);
+    const bool camera = workspace_ == Workspace::Capture;
+    const bool sequencePage = workspace_ == Workspace::Sequence;
+    const bool session = workspace_ == Workspace::Session;
+    if (workspace_ == Workspace::Log) {
+        ImGui::BeginChild("##activity", {}, ImGuiChildFlags_Borders);
+        logs(s);
+        ImGui::EndChild();
+        return;
+    }
+    if ((camera || sequencePage || session) && !imageOnly_ && (!inspectorHidden_ || session)) {
+        const float width = em(sequencePage ? 32.f : 21.f);
+        if (wide)
+            ImGui::SetNextWindowSizeConstraints({em(18), 0}, {ImGui::GetContentRegionAvail().x * .62f, FLT_MAX});
+        else
+            ImGui::SetNextWindowSizeConstraints({0, em(5)},
+                                                {FLT_MAX, std::max(em(5), ImGui::GetContentRegionAvail().y * .65f)});
+        ImGui::BeginChild(wide ? (sequencePage ? "##plan" : "##inspector") : "##compact",
+                          wide ? ImVec2(width, 0) : ImVec2(0, ImGui::GetContentRegionAvail().y * .43f),
+                          ImGuiChildFlags_Borders | (wide ? ImGuiChildFlags_ResizeX : ImGuiChildFlags_ResizeY));
+        if (camera || session) {
+            if (session || !s.connected) {
+                ImGui::SeparatorText(tr("Connessione"));
+                connection(s);
+            } else if (ImGui::CollapsingHeader(tr("Connessione"))) {
+                connection(s);
+            }
+            if (camera) {
+                ImGui::SeparatorText(tr("Fotocamera"));
+                settings(s);
+            }
+        } else {
+            if (s.cameraModule.id == "zwo_asi") {
+                ImGui::SeparatorText("ZWO Capture");
+                zwoRecording(s);
+            } else {
+                ImGui::SeparatorText(tr("Sequenze"));
+                sequence(s);
+            }
+        }
+        ImGui::EndChild();
+        if (wide) ImGui::SameLine();
+    }
+    ImGui::BeginChild("##workbench", {}, session ? ImGuiChildFlags_Borders : 0);
+    if (session) {
+        ImGui::SeparatorText(tr("File e sessione"));
+        output(s);
+
+    } else {
+        liveView(s, live, captured, stacked);
+    }
+    ImGui::EndChild();
+}
 void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, Preview captured, DesktopArea desktop,
                         Preview stacked) {
     if (recordingCommand_) {
@@ -269,6 +340,23 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
     }
     setLanguage(config_.language);
     mailbox_.setLogLanguage(config_.language);
+    const int processed = s.stack.accepted + s.stack.rejected;
+    if (s.stack.directory != stackDirectory_ || processed < lastProcessed_) {
+        stackDirectory_ = s.stack.directory;
+        stackImageView_.reset();
+        qualityHistory_.clear();
+        hadStackPreview_ = false;
+        lastProcessed_ = 0;
+    }
+    if (processed > lastProcessed_) {
+        lastProcessed_ = processed;
+        if (s.stack.hfd > 0) {
+            if (qualityHistory_.size() == 120) qualityHistory_.erase(qualityHistory_.begin());
+            qualityHistory_.push_back(float(s.stack.hfd));
+        }
+    }
+    if ((workspace_ == Workspace::North && !viewZwo_) || (workspace_ == Workspace::Stack && !viewStack_))
+        openWorkspace(Workspace::Capture);
     const bool running = active(s);
     const bool zwo = s.cameraModule.id == "zwo_asi";
     if (s.connected && (!previousConnected_ || previousZwo_ != zwo)) {
@@ -320,6 +408,7 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
             }
             if (!zwo && ImGui::BeginMenu(tr("Sequenza"))) {
                 if (ImGui::MenuItem(config_.language == "en" ? "Open sequence editor" : "Apri editor sequenze")) {
+                    if (workspace_ != Workspace::Studio) openWorkspace(Workspace::Sequence);
                     showSequence_ = true;
                     revealSequenceFrames_ = 3;
                 }
@@ -334,19 +423,31 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu(tr("Finestre"))) {
+                if (ImGui::MenuItem("Studio", nullptr, workspace_ == Workspace::Studio))
+                    openWorkspace(Workspace::Studio);
+                ImGui::Separator();
+                const auto before = controlState().panels;
                 ImGui::MenuItem(tr("Connessione"), nullptr, &showConnection_);
                 ImGui::MenuItem(tr("Fotocamera"), nullptr, &showSettings_);
                 ImGui::MenuItem("Live View", nullptr, &showLive_);
                 ImGui::MenuItem(zwo ? "ZWO Capture" : tr("Sequenze"), nullptr, &showSequence_);
                 ImGui::MenuItem(tr("File e sessione"), nullptr, &showOutput_);
                 ImGui::MenuItem(tr("Registro"), nullptr, &showLog_);
+                if (before != controlState().panels) openWorkspace(Workspace::Studio);
                 ImGui::Separator();
-                if (ImGui::MenuItem(tr("Layout automatico"), nullptr, automaticLayout_)) automaticLayout(true);
-                if (ImGui::MenuItem(tr("Layout personalizzato"), nullptr, !automaticLayout_)) automaticLayout(false);
+                if (ImGui::MenuItem(tr("Layout automatico"), nullptr, automaticLayout_)) {
+                    openWorkspace(Workspace::Studio);
+                    automaticLayout(true);
+                }
+                if (ImGui::MenuItem(tr("Layout personalizzato"), nullptr, !automaticLayout_)) {
+                    openWorkspace(Workspace::Studio);
+                    automaticLayout(false);
+                }
                 ImGui::TextWrapped(
                     "%s",
                     tr("Trascina le schede e i separatori. Il layout personalizzato viene salvato automaticamente."));
                 if (ImGui::MenuItem(tr("Ripristina disposizione"))) {
+                    openWorkspace(Workspace::Studio);
                     resetLayout_ = true;
                     showConnection_ = showSettings_ = showLive_ = showSequence_ = showOutput_ = showLog_ = true;
                 }
@@ -440,52 +541,88 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
             if (ImGui::MenuItem(tr("Esci"))) exitRequested_ = true;
             if (compactMenu) ImGui::EndMenu();
         }
+        if (imageOnly_) {
+            if (ImGui::MenuItem("Esc")) imageOnly_ = false;
+        } else if (workspace_ == Workspace::Capture || workspace_ == Workspace::Sequence ||
+                   workspace_ == Workspace::Focus || workspace_ == Workspace::Stack) {
+            if (ImGui::MenuItem(config_.language == "en" ? "Controls" : "Controlli", nullptr, !inspectorHidden_))
+                inspectorHidden_ = !inspectorHidden_;
+            if (ImGui::MenuItem("F11")) imageOnly_ = true;
+            ImGui::SetItemTooltip("%s", config_.language == "en" ? "Image only" : "Solo immagine");
+        }
+        if (ImGui::GetContentRegionAvail().x > em(16)) {
+            ImGui::Separator();
+            ImGui::TextDisabled("%s", s.connected ? s.model.c_str() : tr("Disconnessa"));
+            if (s.stack.active) {
+                char progress[80];
+                std::snprintf(progress, sizeof(progress), "Stack %d/%d  %.1fs", s.stack.accepted, s.stack.captured,
+                              s.stack.integratedSeconds);
+                if (ImGui::MenuItem(progress)) openWorkspace(Workspace::Stack);
+            } else if (s.recording.active) {
+                if (ImGui::MenuItem("REC")) openWorkspace(Workspace::Sequence);
+            } else if (s.progress.total) {
+                ImGui::Text("%s %llu/%llu", tr(stateName(s.progress.state).c_str()),
+                            static_cast<unsigned long long>(s.progress.completed),
+                            static_cast<unsigned long long>(s.progress.total));
+            }
+        }
         ImGui::EndMenuBar();
     }
-    ImGui::TextWrapped("%s | %s | %llu/%llu", s.connected ? s.model.c_str() : tr("Disconnessa"),
-                       tr(stateName(s.progress.state).c_str()), static_cast<unsigned long long>(s.progress.completed),
-                       static_cast<unsigned long long>(s.progress.total));
-    const auto dockId = ImGui::GetID("AstroPhotoWorkspace");
-    const auto size = ImGui::GetContentRegionAvail();
-    const auto pos = ImGui::GetCursorScreenPos();
-    const auto kind = workspaceLayout(size.x, size.y, ImGui::GetFontSize());
-    auto* root = ImGui::DockBuilderGetNode(dockId);
-    if (!root || resetLayout_ || (automaticLayout_ && kind != layoutKind_)) {
-        ImGui::DockBuilderRemoveNode(dockId);
-        ImGui::DockBuilderAddNode(dockId, ImGuiDockNodeFlags_DockSpace);
-        ImGui::DockBuilderSetNodePos(dockId, pos);
-        ImGui::DockBuilderSetNodeSize(dockId, size);
-        ImGuiID center = dockId;
-        panelDocks_.fill(dockId);
-        if (kind == WorkspaceLayout::Wide) {
-            const auto bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, .20f, nullptr, &center);
-            const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, .20f, nullptr, &center);
-            const auto right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, .27f, nullptr, &center);
-            ImGuiID camera = left;
-            const auto connection = ImGui::DockBuilderSplitNode(camera, ImGuiDir_Up, .30f, nullptr, &camera);
-            ImGuiID sequence = right;
-            const auto output = ImGui::DockBuilderSplitNode(sequence, ImGuiDir_Down, .36f, nullptr, &sequence);
-            panelDocks_ = {connection, camera, center, sequence, output, bottom};
-        } else if (kind == WorkspaceLayout::Medium) {
-            const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, .27f, nullptr, &center);
-            auto bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, .30f, nullptr, &center);
-            if (!zwo) {
-                const auto log = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, .33f, nullptr, &bottom);
-                panelDocks_ = {left, left, center, bottom, left, log};
-            } else
-                panelDocks_ = {left, left, center, bottom, left, bottom};
-        } else if (!zwo) {
-            const auto sequence = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, .35f, nullptr, &center);
-            panelDocks_ = {center, center, center, sequence, center, center};
-        }
-        const char* titles[]{connectionTitle, cameraTitle, liveTitle, sequenceTitle, outputTitle, logTitle};
-        for (int i = 0; i < 6; ++i)
-            ImGui::DockBuilderDockWindow(titles[i], panelDocks_[i]);
-        ImGui::DockBuilderFinish(dockId);
-        selectDefaultTabs_ = 3;  // Tab bars populate over the first docking frames.
+    if (!error_.empty() && workspace_ != Workspace::Studio) {
+        if (ImGui::SmallButton("x##error")) error_.clear();
+        ImGui::SameLine();
+        ImGui::TextWrapped("%s", error_.c_str());
     }
-    layoutKind_ = kind;
-    ImGui::DockSpace(dockId, {0, 0});
+    navigation(s);
+    const auto dockId = ImGui::GetID("AstroPhotoWorkspace");
+    const bool studio = workspace_ == Workspace::Studio && !imageOnly_;
+    if (!studio) {
+        ImGui::DockSpace(dockId, {0, 0}, ImGuiDockNodeFlags_KeepAliveOnly);
+        workspaceBody(s, preview, captured, stacked);
+    } else {
+        const auto size = ImGui::GetContentRegionAvail();
+        const auto pos = ImGui::GetCursorScreenPos();
+        const auto kind = workspaceLayout(size.x, size.y, ImGui::GetFontSize());
+        auto* root = ImGui::DockBuilderGetNode(dockId);
+        // KeepAliveOnly can create an empty root before Studio has ever been opened.
+        if (!root || resetLayout_ ||
+            (automaticLayout_ && (kind != layoutKind_ || (!root->IsSplitNode() && kind != WorkspaceLayout::Compact)))) {
+            ImGui::DockBuilderRemoveNode(dockId);
+            ImGui::DockBuilderAddNode(dockId, ImGuiDockNodeFlags_DockSpace);
+            ImGui::DockBuilderSetNodePos(dockId, pos);
+            ImGui::DockBuilderSetNodeSize(dockId, size);
+            ImGuiID center = dockId;
+            panelDocks_.fill(dockId);
+            if (kind == WorkspaceLayout::Wide) {
+                const auto bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, .20f, nullptr, &center);
+                const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, .20f, nullptr, &center);
+                const auto right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, .27f, nullptr, &center);
+                ImGuiID camera = left;
+                const auto connection = ImGui::DockBuilderSplitNode(camera, ImGuiDir_Up, .30f, nullptr, &camera);
+                ImGuiID sequence = right;
+                const auto output = ImGui::DockBuilderSplitNode(sequence, ImGuiDir_Down, .36f, nullptr, &sequence);
+                panelDocks_ = {connection, camera, center, sequence, output, bottom};
+            } else if (kind == WorkspaceLayout::Medium) {
+                const auto left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, .27f, nullptr, &center);
+                auto bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, .30f, nullptr, &center);
+                if (!zwo) {
+                    const auto log = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, .33f, nullptr, &bottom);
+                    panelDocks_ = {left, left, center, bottom, left, log};
+                } else
+                    panelDocks_ = {left, left, center, bottom, left, bottom};
+            } else if (!zwo) {
+                const auto sequence = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, .35f, nullptr, &center);
+                panelDocks_ = {center, center, center, sequence, center, center};
+            }
+            const char* titles[]{connectionTitle, cameraTitle, liveTitle, sequenceTitle, outputTitle, logTitle};
+            for (int i = 0; i < 6; ++i)
+                ImGui::DockBuilderDockWindow(titles[i], panelDocks_[i]);
+            ImGui::DockBuilderFinish(dockId);
+            selectDefaultTabs_ = 3;  // Tab bars populate over the first docking frames.
+        }
+        layoutKind_ = kind;
+        ImGui::DockSpace(dockId, {0, 0});
+    }
     ImGui::End();
     if (openPairing_) {
         ImGui::OpenPopup("Android pairing###RemotePairing");
@@ -541,6 +678,7 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
         ImGui::EndPopup();
     }
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S)) save();
+    if (!studio) return;
     auto window = [&](const char* title, bool& visible, int slot, auto draw) {
         if (!visible) return;
         auto* existing = ImGui::FindWindowByName(title);

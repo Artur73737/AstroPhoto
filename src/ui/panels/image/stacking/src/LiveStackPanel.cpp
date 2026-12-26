@@ -12,6 +12,22 @@ void MainWindow::stackControls(const Snapshot& s) {
     auto& o = config_.liveStack;
     const bool english = config_.language == "en";
     auto label = [&](const char* en, const char* it) { return english ? en : it; };
+    ImGui::SeparatorText("Live Stacking");
+    const auto seconds = static_cast<long long>(st.integratedSeconds);
+    ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "%02lld:%02lld:%02lld", seconds / 3600,
+                       (seconds / 60) % 60, seconds % 60);
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", label("Integration", "Integrazione"));
+    ImGui::Text("%d %s", st.accepted, label("integrated", "integrate"));
+    ImGui::SameLine();
+    ImGui::TextColored(st.rejected ? ImVec4(1, .55f, .34f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                       "%d %s", st.rejected, label("rejected", "scartate"));
+    if (st.target > 0) {
+        char progress[64];
+        std::snprintf(progress, sizeof(progress), "%d / %d %s", st.captured, st.target, label("shots", "scatti"));
+        ImGui::ProgressBar(std::clamp(float(st.captured) / st.target, 0.f, 1.f), {-1, 0}, progress);
+    } else
+        ImGui::TextDisabled("%d %s", st.captured, label("shots", "scatti"));
     ImGui::BeginDisabled((!s.connected && o.sourceDirectory.empty()) || widgets::active(s));
     if (ImGui::Button(label("Start stack", "Avvia stack"))) {
         Command c;
@@ -24,12 +40,33 @@ void MainWindow::stackControls(const Snapshot& s) {
     ImGui::BeginDisabled(!st.active || st.stopping);
     if (ImGui::Button("Stop")) send(Action::StopStack);
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::TextUnformatted(st.phase.c_str());
+    widgets::sameLineIfFits(label("Resume", "Riprendi"));
     ImGui::BeginDisabled(!st.active || st.stopping);
     if (ImGui::Button(st.pauseRequested ? label("Resume", "Riprendi") : label("Pause", "Pausa")))
         send(st.pauseRequested ? Action::ResumeStack : Action::PauseStack);
     ImGui::EndDisabled();
+    if (st.phase != "idle") ImGui::TextDisabled("%s", st.phase.c_str());
+    if (!st.detail.empty()) ImGui::TextWrapped("%s", translatedMessage(st.detail).c_str());
+    if (st.active && st.exposureSeconds > .25) {
+        char text[80];
+        std::snprintf(text, sizeof(text), "%.1f / %.1f s", st.exposureElapsed, st.exposureSeconds);
+        ImGui::ProgressBar(st.phase == "exposing" ? float(st.exposureElapsed / st.exposureSeconds) : 0, {-1, 0}, text);
+    }
+    if (st.preview && !hadStackPreview_) ImGui::SetNextItemOpen(true);
+    hadStackPreview_ = bool(st.preview);
+    if (ImGui::CollapsingHeader(label("Display & histogram", "Visualizzazione e istogramma"))) stackLevels(s);
+    if ((st.active || st.captured) &&
+        ImGui::CollapsingHeader(label("Alignment quality", "Qualita allineamento"), ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Text("%s  %d    Match  %d", label("Stars", "Stelle"), st.stars, st.matches);
+        if (st.matches > 0)
+            ImGui::Text("RMS  %.3f px    %s  %.1f%%", st.rms, label("Overlap", "Copertura"), st.overlap * 100.);
+        if (qualityHistory_.size() > 1)
+            ImGui::PlotLines("##hfd", qualityHistory_.data(), int(qualityHistory_.size()), 0, "HFD (px)", 0, FLT_MAX,
+                             {-1, widgets::em(4)});
+        ImGui::Text("Frame HFD %.2f / FWHM %.2f px", st.hfd, st.fwhm);
+        ImGui::Text("Stack HFD %.2f / FWHM %.2f px", st.stackHfd, st.stackFwhm);
+    }
+    ImGui::SeparatorText(label("Acquisition", "Acquisizione"));
     ImGui::BeginDisabled(st.active);
     if (ImGui::TreeNode(label("Rebuild from CR2 folder", "Ricostruisci da cartella CR2"))) {
         ImGui::TextWrapped("%s", label("Empty = camera. Select the frames folder of an interrupted run to rebuild into "
@@ -69,7 +106,7 @@ void MainWindow::stackControls(const Snapshot& s) {
     if (!infinite) {
         ImGui::SetNextItemWidth(100);
         const auto value = std::to_string(o.frames);
-        if (ImGui::BeginCombo("Quick settings", value.c_str())) {
+        if (ImGui::BeginCombo(label("Quick settings", "Scelte rapide"), value.c_str())) {
             for (int n : {50, 75, 100, 200, 300, 500, 700, 1000})
                 if (ImGui::Selectable(std::to_string(n).c_str(), n == o.frames)) o.frames = n;
             ImGui::EndCombo();
@@ -192,14 +229,6 @@ void MainWindow::stackControls(const Snapshot& s) {
                   "corso."));
     }
     ImGui::EndDisabled();
-    if (st.active && st.exposureSeconds > .25) {
-        char text[80];
-        std::snprintf(text, sizeof(text), "%.1f / %.1f s", st.exposureElapsed, st.exposureSeconds);
-        ImGui::ProgressBar(st.phase == "exposing" ? float(st.exposureElapsed / st.exposureSeconds) : 0, {-1, 0}, text);
-    }
-    ImGui::Text("Frame HFD %.2f / FWHM %.2f px", st.hfd, st.fwhm);
-    ImGui::Text("Stack HFD %.2f / FWHM %.2f px", st.stackHfd, st.stackFwhm);
-    ImGui::TextWrapped("%s", translatedMessage(st.detail).c_str());
     if (!st.astrometry.empty()) ImGui::TextWrapped("%s", st.astrometry.c_str());
     if (!st.resultSummary.empty() && !st.active) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.35f, .85f, .45f, 1));
@@ -214,12 +243,11 @@ void MainWindow::stackLevels(const Snapshot& s) {
     auto label = [&](const char* en, const char* it) { return english ? en : it; };
     const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
     ImGui::BeginGroup();
-    ImGui::TextUnformatted(label("Display histogram", "Istogramma visualizzazione"));
     if (st.preview)
         ImGui::PlotHistogram("##stackhist", st.preview->histogram.data(), 256, 0, "Y / log count", 0, FLT_MAX,
                              {width, ImGui::GetFontSize() * 5});
     else
-        ImGui::Dummy({width, ImGui::GetFontSize() * 5});
+        ImGui::TextDisabled("%s", label("Waiting for data", "In attesa di dati"));
     auto& stretch = stackDisplay_.stretch;
     ImGui::BeginDisabled(!st.preview);
     bool changed = ImGui::Checkbox(label("Auto stretch (preview only)", "Stretch auto (solo anteprima)"),
