@@ -324,7 +324,7 @@ TEST(ImGuiWorkspace, CustomizedTabsSurviveRestartAndResize) {
         EXPECT_NE(panel("###Camera")->DockId, panel("###LiveView")->DockId);
     }
 }
-TEST(ImGuiWorkspace, ToolsShareOneResizableRowBelowTheImage) {
+TEST(ImGuiWorkspace, CameraSpansLeftEdgeBesideImageAndTools) {
     for (auto size : {ImVec2{800, 600}, ImVec2{1280, 780}, ImVec2{1920, 1080}}) {
         for (bool zwo : {false, true}) {
             UiContext context(size.x, size.y);
@@ -341,12 +341,19 @@ TEST(ImGuiWorkspace, ToolsShareOneResizableRowBelowTheImage) {
             const auto* image = panel("###LiveView");
             ASSERT_NE(image, nullptr);
             EXPECT_FALSE(image->Hidden);
-            EXPECT_GT(image->Size.x, size.x * .95f);
-            for (auto* name : {"###Connection", "###Camera", "###Output", "###Log", "###Sequence"}) {
+            const auto* camera = panel("###Camera");
+            ASSERT_NE(camera, nullptr);
+            EXPECT_FALSE(camera->Hidden);
+            EXPECT_NEAR(camera->Pos.y, image->Pos.y, 1);
+            EXPECT_NEAR(camera->Rect().Max.y, panel("###Sequence")->Rect().Max.y, 1);
+            EXPECT_LE(camera->Rect().Max.x, image->Pos.x);
+            EXPECT_GT(image->Size.x, size.x * .60f);
+            for (auto* name : {"###Connection", "###Output", "###Log", "###Sequence"}) {
                 const auto* window = panel(name);
                 ASSERT_NE(window, nullptr);
                 EXPECT_NE(window->DockId, image->DockId);
                 if (!window->Hidden) {
+                    EXPECT_GE(window->Pos.x, camera->Rect().Max.x);
                     EXPECT_GE(window->Pos.y, image->Rect().Max.y);
                     EXPECT_NEAR(window->Pos.y, panel("###Sequence")->Pos.y, 1);
                     EXPECT_LT(window->Size.y, image->Size.y);
@@ -364,8 +371,9 @@ TEST(ImGuiWorkspace, AutomaticLayoutRegroupsAtNarrowWidthsAndRestoresColumns) {
     EXPECT_NE(panel("###Camera")->DockId, panel("###LiveView")->DockId);
     ImGui::GetIO().DisplaySize = {800, 600};
     context.render(ui);
-    for (const auto* name : {"###Connection", "###Camera", "###Output", "###Log"})
-        EXPECT_EQ(panel(name)->DockId, panel("###Camera")->DockId);
+    for (const auto* name : {"###Output", "###Log"})
+        EXPECT_EQ(panel(name)->DockId, panel("###Connection")->DockId);
+    EXPECT_NE(panel("###Connection")->DockId, panel("###Camera")->DockId);
     EXPECT_NE(panel("###Camera")->DockId, panel("###LiveView")->DockId);
     EXPECT_NE(panel("###Sequence")->DockId, panel("###LiveView")->DockId);
     EXPECT_FALSE(panel("###Sequence")->Hidden);

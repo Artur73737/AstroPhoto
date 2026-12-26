@@ -428,25 +428,23 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
         ImGui::DockBuilderSetNodePos(dockId, pos);
         ImGui::DockBuilderSetNodeSize(dockId, size);
         ImGuiID center = dockId;
-        // A single horizontal divider changes the height of the entire tool row.
-        // Leave the full upper dock for the image, its analysis and focusing tools.
+        // Split the camera first so it spans the full height, including the tool row.
+        const float cameraWidth = std::clamp(em(23) / std::max(1.f, size.x), .17f, .35f);
+        const auto camera = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, cameraWidth, nullptr, &center);
         const float toolsHeight = std::clamp(em(18) / std::max(1.f, size.y), .20f, .36f);
         auto tools = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, toolsHeight, nullptr, &center);
         if (kind == WorkspaceLayout::Wide) {
-            const auto connection = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .16f, nullptr, &tools);
-            const auto camera = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .26f, nullptr, &tools);
+            const auto connection = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .21f, nullptr, &tools);
             const auto sequence = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .39f, nullptr, &tools);
             const auto output = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .47f, nullptr, &tools);
             panelDocks_ = {connection, camera, center, sequence, output, tools};
         } else if (kind == WorkspaceLayout::Medium) {
-            const auto connection = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .23f, nullptr, &tools);
-            const auto camera = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .36f, nullptr, &tools);
+            const auto connection = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .30f, nullptr, &tools);
             const auto sequence = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .55f, nullptr, &tools);
             panelDocks_ = {connection, camera, center, sequence, connection, tools};
         } else {
-            // Even at minimum size, switching between controls never hides the photo.
-            const auto camera = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .50f, nullptr, &tools);
-            panelDocks_ = {camera, camera, center, tools, camera, camera};
+            const auto connection = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .46f, nullptr, &tools);
+            panelDocks_ = {connection, camera, center, tools, connection, connection};
         }
         const char* titles[]{connectionTitle, cameraTitle, liveTitle, sequenceTitle, outputTitle, logTitle};
         for (int i = 0; i < 6; ++i)
