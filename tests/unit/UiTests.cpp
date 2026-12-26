@@ -245,7 +245,7 @@ TEST(ImGuiWorkspace, AllPanelsDockInsideOneContainer) {
     astro::ui::MainWindow ui(mailbox, {});
     context.render(ui);
     ASSERT_NE(panel("###Toolbar"), nullptr);
-    for (const auto* name : {"###Connection", "###Camera", "###LiveView", "###Sequence", "###Output", "###Log"}) {
+    for (const auto* name : {"###Camera", "###LiveView", "###Sequence", "###Output", "###Log"}) {
         const auto* p = panel(name);
         ASSERT_NE(p, nullptr);
         EXPECT_NE(p->DockId, 0u);
@@ -344,11 +344,14 @@ TEST(ImGuiWorkspace, CameraSpansLeftEdgeBesideImageAndTools) {
             const auto* camera = panel("###Camera");
             ASSERT_NE(camera, nullptr);
             EXPECT_FALSE(camera->Hidden);
+            EXPECT_EQ(panel("###Connection"), nullptr);
+            EXPECT_LT(camera->Size.x, 270.f);
+            EXPECT_TRUE(ui.controlState().panels[0]);
             EXPECT_NEAR(camera->Pos.y, image->Pos.y, 1);
             EXPECT_NEAR(camera->Rect().Max.y, panel("###Sequence")->Rect().Max.y, 1);
             EXPECT_LE(camera->Rect().Max.x, image->Pos.x);
             EXPECT_GT(image->Size.x, size.x * .60f);
-            for (auto* name : {"###Connection", "###Output", "###Log", "###Sequence"}) {
+            for (auto* name : {"###Output", "###Log", "###Sequence"}) {
                 const auto* window = panel(name);
                 ASSERT_NE(window, nullptr);
                 EXPECT_NE(window->DockId, image->DockId);
@@ -371,9 +374,8 @@ TEST(ImGuiWorkspace, AutomaticLayoutRegroupsAtNarrowWidthsAndRestoresColumns) {
     EXPECT_NE(panel("###Camera")->DockId, panel("###LiveView")->DockId);
     ImGui::GetIO().DisplaySize = {800, 600};
     context.render(ui);
-    for (const auto* name : {"###Output", "###Log"})
-        EXPECT_EQ(panel(name)->DockId, panel("###Connection")->DockId);
-    EXPECT_NE(panel("###Connection")->DockId, panel("###Camera")->DockId);
+    EXPECT_EQ(panel("###Output")->DockId, panel("###Log")->DockId);
+    EXPECT_NE(panel("###Output")->DockId, panel("###Camera")->DockId);
     EXPECT_NE(panel("###Camera")->DockId, panel("###LiveView")->DockId);
     EXPECT_NE(panel("###Sequence")->DockId, panel("###LiveView")->DockId);
     EXPECT_FALSE(panel("###Sequence")->Hidden);
@@ -412,7 +414,7 @@ TEST(ImGuiWorkspace, VisiblePanelsStayInsideClientAreaWithoutOverlapAtDifferentD
             const ImRect work({0, 0}, size);
             std::vector<ImRect> visible;
             for (const auto* name :
-                 {"###Connection", "###Camera", "###LiveView", "###Sequence", "###Output", "###Log"}) {
+                 {"###Camera", "###LiveView", "###Sequence", "###Output", "###Log"}) {
                 const auto* p = panel(name);
                 ASSERT_NE(p, nullptr);
                 SCOPED_TRACE(std::string(name) + " " + std::to_string(size.x) + " dpi=" + std::to_string(dpi));

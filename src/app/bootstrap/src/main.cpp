@@ -795,7 +795,7 @@ int run(const RunOptions& options) {
             std::ofstream report(folder / "desktop-smoke.txt");
             const auto* vp = ImGui::GetMainViewport();
             const ImRect work(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y});
-            const char* names[]{"###Connection", "###Camera", "###LiveView", "###Sequence", "###Output", "###Log"};
+            const char* names[]{"###Camera", "###LiveView", "###Sequence", "###Output", "###Log"};
             int docked = 0, visible = 0;
             std::vector<ImRect> bounds;
             for (const auto* name : names) {

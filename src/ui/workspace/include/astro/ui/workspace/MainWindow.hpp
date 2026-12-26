@@ -145,7 +145,7 @@ private:
     DisplayedFrameRate displayedFps_;
     bool automaticLayout_{true};
     std::optional<WorkspaceLayout> layoutKind_;
-    std::array<unsigned int, 6> panelDocks_{};
+    std::array<unsigned int, 5> panelDocks_{};
     int selectDefaultTabs_{};
     bool previousConnected_{}, previousZwo_{};
     int revealSequenceFrames_{};

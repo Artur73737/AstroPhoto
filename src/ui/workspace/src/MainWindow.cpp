@@ -43,7 +43,6 @@ void pairingQr(const RemoteStatus& remote) {
     } else
         ImGui::TextUnformatted(tr("QR scaduto o utilizzato"));
 }
-constexpr const char* connectionTitle = "Connessione###Connection";
 constexpr const char* cameraTitle = "Fotocamera###Camera";
 constexpr const char* liveTitle = "Immagine###LiveView";
 constexpr const char* sequenceTitle = "Sequenze###Sequence";
@@ -306,7 +305,6 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu(tr("Finestre"))) {
-                ImGui::MenuItem(tr("Connessione"), nullptr, &showConnection_);
                 ImGui::MenuItem(tr("Fotocamera"), nullptr, &showSettings_);
                 ImGui::MenuItem("Live View", nullptr, &showLive_);
                 ImGui::MenuItem(zwo ? "ZWO Capture" : tr("Sequenze"), nullptr, &showSequence_);
@@ -429,25 +427,18 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
         ImGui::DockBuilderSetNodeSize(dockId, size);
         ImGuiID center = dockId;
         // Split the camera first so it spans the full height, including the tool row.
-        const float cameraWidth = std::clamp(em(23) / std::max(1.f, size.x), .17f, .35f);
+        const float cameraWidth = std::clamp(em(20.5f) / std::max(1.f, size.x), .12f, .30f);
         const auto camera = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, cameraWidth, nullptr, &center);
         const float toolsHeight = std::clamp(em(18) / std::max(1.f, size.y), .20f, .36f);
         auto tools = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, toolsHeight, nullptr, &center);
-        if (kind == WorkspaceLayout::Wide) {
-            const auto connection = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .21f, nullptr, &tools);
-            const auto sequence = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .39f, nullptr, &tools);
-            const auto output = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .47f, nullptr, &tools);
-            panelDocks_ = {connection, camera, center, sequence, output, tools};
-        } else if (kind == WorkspaceLayout::Medium) {
-            const auto connection = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .30f, nullptr, &tools);
-            const auto sequence = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .55f, nullptr, &tools);
-            panelDocks_ = {connection, camera, center, sequence, connection, tools};
-        } else {
-            const auto connection = ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .46f, nullptr, &tools);
-            panelDocks_ = {connection, camera, center, tools, connection, connection};
-        }
-        const char* titles[]{connectionTitle, cameraTitle, liveTitle, sequenceTitle, outputTitle, logTitle};
-        for (int i = 0; i < 6; ++i)
+        const auto sequence = ImGui::DockBuilderSplitNode(
+            tools, ImGuiDir_Left, kind == WorkspaceLayout::Compact ? .54f : .38f, nullptr, &tools);
+        const auto output = kind == WorkspaceLayout::Compact
+                                ? tools
+                                : ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .47f, nullptr, &tools);
+        panelDocks_ = {camera, center, sequence, output, tools};
+        const char* titles[]{cameraTitle, liveTitle, sequenceTitle, outputTitle, logTitle};
+        for (size_t i = 0; i < panelDocks_.size(); ++i)
             ImGui::DockBuilderDockWindow(titles[i], panelDocks_[i]);
         ImGui::DockBuilderFinish(dockId);
         selectDefaultTabs_ = 3;  // Tab bars populate over the first docking frames.
@@ -523,19 +514,24 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
         if (ImGui::Begin(tr(title), &visible)) draw();
         ImGui::End();
     };
-    window(connectionTitle, showConnection_, 1, [&] { connection(s); });
-    window(cameraTitle, showSettings_, 2, [&] { settings(s); });
-    window(liveTitle, showLive_, 3, [&] { liveView(s, preview, captured, stacked); });
-    window(zwo ? "ZWO Capture###Sequence" : sequenceTitle, showSequence_, 4, [&] {
+    window(cameraTitle, showSettings_, 1, [&] {
+        // Keep the connection control-state slot for existing MCP clients.
+        ImGui::SetNextItemOpen(showConnection_, ImGuiCond_Always);
+        showConnection_ = ImGui::CollapsingHeader(tr("Connessione"));
+        if (showConnection_) connection(s);
+        settings(s);
+    });
+    window(liveTitle, showLive_, 2, [&] { liveView(s, preview, captured, stacked); });
+    window(zwo ? "ZWO Capture###Sequence" : sequenceTitle, showSequence_, 3, [&] {
         if (zwo)
             zwoRecording(s);
         else
             sequence(s);
     });
-    window(outputTitle, showOutput_, 5, [&] { output(s); });
-    window(logTitle, showLog_, 6, [&] { logs(s); });
+    window(outputTitle, showOutput_, 4, [&] { output(s); });
+    window(logTitle, showLog_, 5, [&] { logs(s); });
     if (selectDefaultTabs_ > 0) {
-        for (const auto* title : {s.connected ? cameraTitle : connectionTitle, sequenceTitle, liveTitle})
+        for (const auto* title : {cameraTitle, sequenceTitle, liveTitle})
             if (auto* w = ImGui::FindWindowByName(title); w && w->DockNode && w->DockNode->TabBar)
                 w->DockNode->TabBar->NextSelectedTabId = w->TabId;
         if (showLive_) ImGui::SetWindowFocus(liveTitle);
