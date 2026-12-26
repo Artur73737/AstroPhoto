@@ -109,24 +109,45 @@ std::array<double, 2> fieldOfView(const Wcs& w) {
     return {separation(skyAt(w, {.5, (w.height + 1) * .5}), skyAt(w, {w.width + .5, (w.height + 1) * .5})),
             separation(skyAt(w, {(w.width + 1) * .5, .5}), skyAt(w, {(w.width + 1) * .5, w.height + .5}))};
 }
+PoleCorrection imagePoleOffset(const Wcs& w, Pixel pole) {
+    const Pixel centre{(w.width + 1) * .5, (w.height + 1) * .5};
+    const Sky origin = skyAt(w, centre);
+    const Sky target = skyAt(w, pole);
+    const double separation = eraSeps(origin.ra * r, origin.dec * r, target.ra * r, target.dec * r);
+    // Resolve the separation along the displayed image axes (FITS y points up).
+    const auto component = [&](Pixel step) {
+        const auto axis = skyAt(w, step);
+        const double bearing = eraPas(origin.ra * r, origin.dec * r, target.ra * r, target.dec * r);
+        const double direction = eraPas(origin.ra * r, origin.dec * r, axis.ra * r, axis.dec * r);
+        return std::atan2(std::sin(separation) * std::cos(bearing - direction), std::cos(separation)) / r;
+    };
+    return {component({centre.x + 1, centre.y}), component({centre.x, centre.y + 1}), separation / r};
+}
+PoleCorrection poleCorrection(Horizontal pointing, double latitude) {
+    // At local true north the Earth's rotation axis is elevated by the site latitude.
+    return {angle(-pointing.azimuth), latitude - pointing.altitude,
+            eraSeps(pointing.azimuth * r, pointing.altitude * r, 0., latitude * r) / r};
+}
 Result calculate(const Wcs& w, const Observation& o) {
     validate(w, o);
     Result out;
     Pixel c{(w.width + 1) * .5, (w.height + 1) * .5};
     auto centre = skyAt(w, c);
     out.centre = observed(centre, o);
+    out.correction = poleCorrection(out.centre, o.latitude);
     int i = 0;
     for (Pixel p :
          {Pixel{1, 1}, Pixel{double(w.width), 1}, Pixel{double(w.width), double(w.height)}, Pixel{1, double(w.height)}})
         out.corners[i++] = observed(skyAt(w, p), o);
     // Project geometric (unrefracted) terrestrial north; refraction at horizon is unreliable.
     double ra, dec;
-    auto vacuum = o;
-    vacuum.pressure = 0;
     check(eraAtoc13("A", 0, std::numbers::pi / 2, o.utc1, o.utc2, o.dut1, o.longitude * r, o.latitude * r, o.height, 0,
                     0, 0, o.temperature, o.humidity, .55, &ra, &dec));
     out.northHorizon = pixelAt(w, {ra / r, dec / r});
-    out.pole = celestialPole(w, o);
+    // Map the physical axis back through the same apparent-place model as the image centre.
+    check(eraAtoc13("A", 0, (90 - o.latitude) * r, o.utc1, o.utc2, o.dut1, o.longitude * r,
+                    o.latitude * r, o.height, 0, 0, o.pressure, o.temperature, o.humidity, .55, &ra, &dec));
+    out.pole = pixelAt(w, {wrap(ra / r), dec / r});
     // Local gravity projected at the optical direction gives an independent orientation consistency check.
     check(eraAtoc13("A", out.centre.azimuth * r, (90 - out.centre.altitude - .01) * r, o.utc1, o.utc2, o.dut1,
                     o.longitude * r, o.latitude * r, o.height, 0, 0, o.pressure, o.temperature, o.humidity, .55, &ra,

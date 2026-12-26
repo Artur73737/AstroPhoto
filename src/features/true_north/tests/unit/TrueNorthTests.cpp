@@ -70,7 +70,12 @@ TEST(TrueNorth, LevelLandscapeRecoversKnownTerrestrialAzimuthAtEveryRequestedFie
         EXPECT_NEAR(result.centre.azimuth, 12, 1e-5);
         EXPECT_NEAR(result.centre.altitude, 45, 1e-5);
         EXPECT_NEAR(result.measuredRoll, 0, .001);
-        EXPECT_TRUE(result.pole);
+        ASSERT_TRUE(result.pole);
+        EXPECT_NEAR(result.correction.azimuth, -12, 1e-5);
+        EXPECT_NEAR(result.correction.altitude, 1, 1e-5);
+        const auto axis = observed(skyAt(w, *result.pole), o);
+        EXPECT_NEAR(std::remainder(axis.azimuth, 360.), 0, 1e-5);
+        EXPECT_NEAR(axis.altitude, o.latitude, 1e-5);
         EXPECT_GE(result.uncertaintyDegrees, .1);
         w.cd[1] *= -1;
         w.cd[2] *= -1;
@@ -101,4 +106,30 @@ TEST(TrueNorth, NamedCatalogProjectsPolarisAndExcludesTheOppositeSky) {
         }
     }
     EXPECT_TRUE(polaris);
+}
+TEST(TrueNorth, MountCorrectionsWrapAndUseSphericalTolerance) {
+    auto east = poleCorrection({359.6, 40.8}, 41);
+    EXPECT_NEAR(east.azimuth, .4, 1e-10);
+    EXPECT_NEAR(east.altitude, .2, 1e-10);
+    EXPECT_FALSE(east.withinTolerance());
+    auto west = poleCorrection({.2, 41.1}, 41);
+    EXPECT_NEAR(west.azimuth, -.2, 1e-10);
+    EXPECT_NEAR(west.altitude, -.1, 1e-10);
+    EXPECT_TRUE(west.withinTolerance());
+    EXPECT_FALSE(poleCorrection({.29, 41.29}, 41).withinTolerance());
+    EXPECT_TRUE(poleCorrection({0, 41.3}, 41).withinTolerance());
+    EXPECT_TRUE(poleCorrection({.5, 65}, 65).withinTolerance());
+    EXPECT_NEAR(poleCorrection({0, 41}, 41).separation, 0, 1e-10);
+}
+
+TEST(TrueNorth, ImageArrowsFollowDisplayedAxesAcrossRotationAndParity) {
+    for (double parity : {-1., 1.}) {
+        Wcs w{500, 300, 180, 75, {0, .002, parity * .002, 0}, 999, 599};
+        const auto upperLeft = imagePoleOffset(w, {450, 400});
+        EXPECT_NEAR(upperLeft.azimuth, -.1, 1e-5);
+        EXPECT_NEAR(upperLeft.altitude, .2, 1e-5);
+        const auto lowerRight = imagePoleOffset(w, {550, 200});
+        EXPECT_NEAR(lowerRight.azimuth, .1, 1e-5);
+        EXPECT_NEAR(lowerRight.altitude, -.2, 1e-5);
+    }
 }

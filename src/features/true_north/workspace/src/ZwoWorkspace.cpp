@@ -34,13 +34,48 @@
 namespace astro::ui {
 void loadDemo(int);
 namespace {
+void drawPoleGuidance(ImDrawList& draw, ImVec2 pos, ImVec2 image, const north::PoleCorrection& delta,
+                      const char* reference, bool uncertain) {
+    const auto magenta = IM_COL32(255, 66, 181, 255);
+    const float unit = std::min({ImGui::GetFontSize(), image.x / 25.f, image.y / 5.f});
+    if (unit <= 0) return;
+    const float fontSize = unit * 1.35f;
+    const float mid = pos.x + image.x * .5f;
+    const float y = pos.y + image.y - unit * 2.45f;
+    const auto axis = [&](float x, double value, bool vertical) {
+        const float sign = value < 0 ? -1.f : 1.f;
+        const ImVec2 direction = vertical ? ImVec2{0, -sign} : ImVec2{sign, 0};
+        const auto point = [&](float along, float across) {
+            return ImVec2{x + unit * (along * direction.x - across * direction.y),
+                          y + unit * (along * direction.y + across * direction.x)};
+        };
+        draw.AddLine(point(-.62f, 0), point(.55f, 0), magenta, unit * .18f);
+        draw.AddPolyline(std::array<ImVec2, 3>{point(.04f, -.47f), point(.55f, 0), point(.04f, .47f)}.data(),
+                         3, magenta, 0, unit * .18f);
+        char text[32];
+        std::snprintf(text, sizeof(text), "%+.3f\xC2\xB0", value);
+        draw.AddText(ImGui::GetFont(), fontSize, {x + unit, y - fontSize * .5f}, magenta, text);
+    };
+    char status[96];
+    std::snprintf(status, sizeof(status), "%s | %.3f\xC2\xB0 | %s", reference, delta.separation,
+                  uncertain ? "Uncertain" : delta.withinTolerance() ? "Within 0.3\xC2\xB0" : "Adjust");
+    const auto label = ImGui::GetFont()->CalcTextSizeA(unit, 10000, 0, status);
+    draw.PushClipRect(pos, {pos.x + image.x, pos.y + image.y}, true);
+    draw.AddRectFilled({mid - 11 * unit, y - 1.05f * unit}, {mid + 11 * unit, y + 2.05f * unit},
+                       IM_COL32(6, 6, 12, 222), unit * .55f);
+    axis(mid - 8.6f * unit, delta.azimuth, false);
+    axis(mid + 1.1f * unit, delta.altitude, true);
+    draw.AddText(ImGui::GetFont(), unit, {mid - label.x * .5f, y + .81f * unit},
+                 IM_COL32(245, 240, 248, 255), status);
+    draw.PopClipRect();
+}
 struct State {
     std::shared_ptr<zwo::Frame> frame;
     std::uint64_t revision{};
     bool connected{}, live{};
 };
 std::shared_ptr<zwo::Frame> readFitsPreview(const std::filesystem::path& file) {
-    if (file.extension() != ".fits" && file.extension() != ".fit" && file.extension() != ".fts") {
+    if (!fits::isFits(file)) {
         auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         struct Com {
             HRESULT hr;
@@ -182,7 +217,10 @@ struct Workspace {
     double latitude{41.9028}, longitude{12.4964}, height{}, roll{}, levelSigma{.1}, timeSigma{1}, fov{}, pressure{1013.25},
         temperature{10}, latitudeSigma{1. / 3600}, longitudeSigma{1. / 3600}, solveSigma{10. / 3600}, dut1{},
         humidity{.5};
-    bool contract{}, rigid{}, originalGeometry{}, metadataVerified{};
+    bool contract{}, rigid{}, originalGeometry{}, metadataVerified{}, parallelAxis{};
+    bool guided{}, rechecking{};
+    int measurement{};
+    std::optional<double> previousError;
     std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
     ~Workspace() {
         cancel->store(true);
@@ -241,6 +279,8 @@ struct Workspace {
             if (!utcText.empty()) observation(utcText);
             return;
         }
+        if (parallelAxis && latitude <= 0)
+            throw std::invalid_argument("North polar alignment requires a northern observing site.");
         if (demoMode)
             throw std::invalid_argument("Select a physical camera exposure for True North.");
         if (fits::isFits(astro::pathFromUtf8(source))) {
@@ -257,7 +297,13 @@ struct Workspace {
     }
     void solve() {
         auto& w = *this;
-        w.solveAttempted = w.plateOnly;
+        w.solveAttempted = true;
+        w.guided = !w.plateOnly && w.parallelAxis;
+        if (!w.rechecking) {
+            w.measurement = 0;
+            w.previousError.reset();
+        }
+        w.rechecking = false;
         w.result.reset();
         w.solvedPole.reset();
         w.solvedWcs.reset();
@@ -275,6 +321,7 @@ struct Workspace {
         north::Observation o;
         const bool hasEpoch = !w.utcText.empty();
         try {
+            if (!w.plateOnly) w.check();
             o = w.observation(w.utcText);
             if (!w.plateOnly) north::validate({1, 1, 0, 0, {-.001, 0, 0, .001}, 2, 2}, o);
         } catch (const std::exception& e) {
@@ -386,12 +433,18 @@ struct Workspace {
                     return text.str();
                 }
                 auto r = north::calculate(wc, o);
+                w.solvedPole = r.pole;
                 w.result = r;
                 auto pixel = [](auto p) -> nlohmann::json {
                     return p ? nlohmann::json{{"x", p->x}, {"y", p->y}} : nlohmann::json(nullptr);
                 };
                 w.reportJson = nlohmann::json{
                     {"azimuth", r.centre.azimuth},
+                    {"pole_correction", {{"azimuth_deg", r.correction.azimuth},
+                                         {"altitude_deg", r.correction.altitude},
+                                         {"error_deg", r.correction.separation},
+                                         {"within_tolerance", r.correction.withinTolerance()},
+                                         {"axis_confirmed", w.guided}}},
                     {"altitude", r.centre.altitude},
                     {"uncertainty", r.uncertaintyDegrees},
                     {"pole", pixel(r.pole)},
@@ -411,6 +464,8 @@ struct Workspace {
                 return text.str();
             } catch (const std::exception& e) {
                 w.solvedWcs.reset();
+                w.solvedPole.reset();
+                w.result.reset();
                 return std::string(e.what());
             }
         });
@@ -575,7 +630,10 @@ void Workspace::pollCapture() {
                 timeSigma = std::max(1., timeSigma);
             }
             automaticUtc = !utcText.empty();
-            if (solveAfterCapture) {
+            if (solveAfterCapture && !plateOnly && utcText.empty()) {
+                openReview = reviewAwaiting = true;
+                message = "Enter the new exposure midpoint to recheck.";
+            } else if (solveAfterCapture) {
                 solve();
             } else {
                 previewJob = std::async(std::launch::async, [file] { return readFitsPreview(file); });
@@ -609,7 +667,12 @@ void Workspace::finishWork() {
     }
     if (solving.valid() && solving.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         message = solving.get();
-        if (solvedPreview) {
+        if (result) ++measurement;
+        if (!solvedPreview) {
+            loadedFrame.reset();
+            demoImageUploaded = nullptr;
+            tw = th = 0;
+        } else {
             loadedFrame = std::move(solvedPreview);
             demoImageUploaded = nullptr;
         }
@@ -643,6 +706,7 @@ void zwoNorthWorkspace() {
             s.revision = snapshot.frame.revision;
         }
     }
+    w.finishWork();
     if (w.loadedFrame) {
         State shown = s;
         shown.frame = w.loadedFrame;
@@ -653,11 +717,10 @@ void zwoNorthWorkspace() {
         }
     } else if (w.solving.valid() || !w.loadedFrame)
         w.upload(s);
-    w.finishWork();
     const bool busy = w.solving.valid() || w.pendingNorthSolve;
 
     ImGui::TextWrapped(
-        "True North compass: geographic north, not mount polar alignment. File input works independently; capture uses the connected camera.");
+        "True North: red marks the north horizon. Purple marks the celestial pole. Mount guidance requires a camera parallel to the polar axis.");
     if (busy) {
         {
             std::lock_guard lock(w.progressMutex);
@@ -718,10 +781,30 @@ void zwoNorthWorkspace() {
         }
         ImGui::OpenPopup("Solve options");
     };
-    if (ImGui::Button("Solve loaded image")) openOptions(false);
+    if (ImGui::Button("Solve loaded image")) {
+        w.rechecking = false;
+        openOptions(false);
+    }
     ImGui::BeginDisabled(!snapshot.connected || snapshot.recording.active || snapshot.recording.finishing);
     if (ImGui::Button("Capture photograph")) w.capture(false);
-    if (ImGui::Button("Capture and solve")) w.capture(false, true);
+    if (ImGui::Button("Capture and solve")) {
+        w.rechecking = false;
+        w.capture(false, true);
+    }
+    if (!busy && !w.reviewAwaiting && w.result && w.guided) {
+        const auto& correction = w.result->correction;
+        ImGui::Text("Measurement %d | Error %.3f deg", w.measurement, correction.separation);
+        if (w.previousError) ImGui::Text("Previous error %.3f deg", *w.previousError);
+        ImGui::TextWrapped(correction.withinTolerance()
+            ? "Hold still and recheck to confirm."
+            : "Adjust the base, then hold still. Keep the camera parallel and level.");
+        if (ImGui::Button("Recheck True North")) {
+            w.previousError = correction.separation;
+            w.rechecking = true;
+            w.plateOnly = false;
+            w.capture(true);
+        }
+    }
     ImGui::EndDisabled();
     ImGui::EndDisabled();
 
@@ -810,10 +893,23 @@ void zwoNorthWorkspace() {
             edited |= ImGui::Checkbox("The camera and base stayed fixed", &w.rigid);
             edited |= ImGui::Checkbox("The image geometry is original", &w.originalGeometry);
             edited |= ImGui::Checkbox("The observer data match this exposure", &w.metadataVerified);
+            edited |= ImGui::Checkbox("Camera parallel to polar axis (mount guidance)", &w.parallelAxis);
+            if (w.parallelAxis)
+                ImGui::TextWrapped("Face north. Adjust the mount base in azimuth and altitude, keeping RA and Dec locked. Target error <= 0.3 deg.");
         }
         ImGui::PopItemWidth();
         ImGui::EndChild();
-        if (edited) { w.modalChecked = false; w.modalStatus.clear(); }
+        if (edited) {
+            w.modalChecked = false;
+            w.modalStatus.clear();
+            // The previous correction belongs to the old site, timestamp and geometry.
+            w.guided = false;
+            w.result.reset();
+            w.solvedPole.reset();
+            w.solvedWcs.reset();
+            w.reportJson.clear();
+            w.solveAttempted = false;
+        }
         auto checkOptions = [&] {
             try {
                 w.check();
@@ -837,7 +933,7 @@ void zwoNorthWorkspace() {
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Cancel")) { w.reviewAwaiting = false; ImGui::CloseCurrentPopup(); }
+        if (ImGui::Button("Cancel")) { w.rechecking = false; w.reviewAwaiting = false; ImGui::CloseCurrentPopup(); }
         if (!w.modalStatus.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, w.modalChecked ? ImVec4(.6f, .9f, .7f, 1)
                                                                 : ImVec4(1, .7f, .35f, 1));
@@ -864,10 +960,13 @@ void zwoNorthWorkspace() {
             ImVec2 centre{pos.x + imageSize.x * .5f, pos.y + imageSize.y * .5f};
             auto mark = [&](const std::optional<north::Pixel>& point, const char* label, ImU32 color) {
                 if (!point) return;
-                double dx = (point->x - (w.loadedFrame->width + 1) * .5) * imageSize.x / w.loadedFrame->width,
-                       dy = -(point->y - (w.loadedFrame->height + 1) * .5) * imageSize.y / w.loadedFrame->height;
-                double k = std::min({1., imageSize.x * .43 / std::max(.001, std::abs(dx)),
-                                     imageSize.y * .43 / std::max(.001, std::abs(dy))});
+                const int width = w.solvedWcs ? w.solvedWcs->width : w.loadedFrame->width;
+                const int height = w.solvedWcs ? w.solvedWcs->height : w.loadedFrame->height;
+                double dx = (point->x - (width + 1) * .5) * imageSize.x / width,
+                       dy = -(point->y - (height + 1) * .5) * imageSize.y / height;
+                const bool outside = std::abs(dx) > imageSize.x * .5 || std::abs(dy) > imageSize.y * .5;
+                double k = outside ? std::min({1., imageSize.x * .43 / std::max(.001, std::abs(dx)),
+                                     imageSize.y * .43 / std::max(.001, std::abs(dy))}) : 1.;
                 ImVec2 end{centre.x + float(k * dx), centre.y + float(k * dy)};
                 draw->AddLine(centre, end, color, 2);
                 draw->AddCircleFilled(end, 7, color, 24);
@@ -940,6 +1039,15 @@ void zwoNorthWorkspace() {
             }
             if (w.result) mark(w.result->northHorizon, "TRUE NORTH HORIZON", IM_COL32(255, 80, 80, 255));
             mark(w.solvedPole, "CELESTIAL AXIS / POLE", IM_COL32(225, 40, 255, 255));
+            if (w.result && w.result->centre.altitude < 89 && w.latitude > 0) {
+                const auto& delta = w.result->correction;
+                const bool uncertain = w.result->uncertaintyDegrees > north::PoleCorrection::tolerance ||
+                                       w.result->centre.altitude < 10;
+                drawPoleGuidance(*draw, pos, imageSize, delta, w.guided ? "Mount" : "Camera", uncertain);
+            } else if (!w.result && w.solvedWcs && w.solvedPole) {
+                const auto offset = north::imagePoleOffset(*w.solvedWcs, *w.solvedPole);
+                drawPoleGuidance(*draw, pos, imageSize, offset, "Image", false);
+            }
         }
         ImGui::TextDisabled(
             "Display preview. Purple: celestial axis. White: image centre. Original files remain unchanged.");
@@ -969,6 +1077,8 @@ std::string zwoNorthControl(const std::string& request) {
         if (p.value("run", true)) w.solve();
     } else if (action == "solve") {
         if (w.solving.valid() || w.pendingNorthSolve) throw std::logic_error("True North is busy");
+        w.rechecking = false;
+        w.parallelAxis = false;
         if (p.contains("options")) {
             auto& o = p.at("options");
             if (!o.is_object()) throw std::invalid_argument("True North options must be an object");

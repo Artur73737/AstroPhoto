@@ -27,9 +27,17 @@ struct StackOptions {
     std::string frameType{"Light"};
     bool fromSequence{}, autoRebuild{};
 };
+struct PreviewStretch {
+    enum class Target { General, Nebula, Emission, Reflection, Comet, Galaxy, Count };
+    bool automatic{};
+    Target target{};
+    float strength{1};
+    bool hydrogenAlpha{}, oxygenIII{}, sulphurII{}, hydrogenBeta{};
+};
 struct StackDisplay {
     float low{}, mid{.25f}, high{1};
     bool asinh{};
+    PreviewStretch stretch;
 };
 struct StackPreview {
     StackDisplay display;

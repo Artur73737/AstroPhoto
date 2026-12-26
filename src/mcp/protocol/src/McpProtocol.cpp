@@ -255,6 +255,10 @@ Json catalog() {
         object({{"action", enumeration({"start", "stop", "pause", "resume"})}}, {"action"}), false);
     add("stack_stretch", "Display-only black level, midtone transfer and white level; never changes linear FITS data.",
         object({{"asinh", type("boolean")},
+                {"auto_stretch", type("boolean")},
+                {"stretch_target", range("integer", 0, 5)},
+                {"stretch_mask", range("integer", 0, 15)},
+                {"stretch_strength", range("number", .25, 4)},
                 {"low", range("number", 0, .9999)},
                 {"mid", range("number", .002, .998)},
                 {"high", range("number", .0001, 1)}},
@@ -502,7 +506,8 @@ Json Protocol::invoke(const std::string& name, const Json& a) {
     if (name == "stack_control") return command("stack_" + a.at("action").get<std::string>());
     if (name == "stack_stretch") {
         Json p = {{"action", "stack_stretch"}, {"u", a.at("low")}, {"v", a.at("mid")}, {"value", a.at("high")}};
-        if (a.contains("asinh")) p["asinh"] = a.at("asinh");
+        for (auto key : {"asinh", "auto_stretch", "stretch_target", "stretch_mask", "stretch_strength"})
+            if (a.contains(key)) p[key] = a.at(key);
         return content(call("command", p));
     }
     if (name == "sequence_control") {

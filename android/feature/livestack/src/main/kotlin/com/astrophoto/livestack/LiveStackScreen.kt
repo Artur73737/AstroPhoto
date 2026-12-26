@@ -118,21 +118,72 @@ import java.util.Locale
         }
         var low by remember { mutableFloatStateOf(0f) }; var mid by remember { mutableFloatStateOf(.25f) }; var high by remember { mutableFloatStateOf(1f) }
         var dragging by remember { mutableStateOf(false) }; var asinh by remember { mutableStateOf(false) }
-        LaunchedEffect(stack["revision"]) { if (!dragging) { asinh = stack.flag("asinh"); low = stack.text("low", "0").toFloatOrNull() ?: 0f; mid = stack.text("mid", ".25").toFloatOrNull() ?: .25f; high = stack.text("high", "1").toFloatOrNull() ?: 1f } }
-        fun apply() { dragging = false; repository.command("stack_stretch", buildJsonObject { put("low", low); put("mid", mid); put("high", high); put("asinh", asinh) }) }
+        var auto by remember { mutableStateOf(false) }
+        var preset by remember { mutableIntStateOf(0) }
+        var mask by remember { mutableIntStateOf(0) }
+        var strength by remember { mutableFloatStateOf(1f) }
+        val supported = "auto_stretch" in stack
+        val enabled = state.authenticated && !state.busy
+        val targets = listOf("General", "Nebula", "Emission nebula", "Reflection nebula", "Comet", "Galaxy")
+        LaunchedEffect(stack["revision"]) {
+            if (!dragging) {
+                asinh = stack.flag("asinh")
+                low = stack.text("low").toFloatOrNull() ?: 0f
+                mid = stack.text("mid").toFloatOrNull() ?: .25f
+                high = stack.text("high").toFloatOrNull() ?: 1f
+                auto = stack.flag("auto_stretch")
+                preset = stack.text("stretch_target").toIntOrNull()?.coerceIn(targets.indices) ?: 0
+                strength = stack.text("stretch_strength").toFloatOrNull() ?: 1f
+                mask = stack.text("stretch_mask").toIntOrNull() ?: 0
+            }
+        }
+        fun apply() {
+            dragging = false
+            repository.command("stack_stretch", buildJsonObject {
+                put("low", low); put("mid", mid); put("high", high); put("asinh", asinh)
+                if (supported) {
+                    put("auto_stretch", auto); put("stretch_target", preset)
+                    put("stretch_strength", strength); put("stretch_mask", mask)
+                }
+            })
+        }
         Text("Display levels · linear FITS stays unchanged", style = MaterialTheme.typography.labelSmall)
-        Toggle("Asinh stretch", asinh, state.authenticated && !state.busy) { asinh = it; apply() }
+        if (supported) Toggle("Auto stretch · preview only", auto, enabled) { auto = it; apply() }
+        if (auto) {
+            var expanded by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { expanded = true }, enabled = enabled) { Text(targets[preset] + " ▾") }
+                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                    targets.forEachIndexed { index, title ->
+                        DropdownMenuItem(text = { Text(title) }, onClick = {
+                            expanded = false; preset = index; apply()
+                        })
+                    }
+                }
+            }
+            Text("Strength %.2fx".format(strength))
+            Slider(strength, { dragging = true; strength = it }, enabled = enabled,
+                valueRange = .25f..4f, onValueChangeFinished = ::apply)
+            Text("RGB emphasis only · no spectral separation", style = MaterialTheme.typography.labelSmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("Hα", "Hβ", "O III", "S II").forEachIndexed { index, name ->
+                    val bit = 1 shl index
+                    FilterChip(selected = (mask and bit) != 0, onClick = { mask = mask xor bit; apply() },
+                        label = { Text(name) }, enabled = enabled)
+                }
+            }
+        } else Toggle("Asinh stretch", asinh, enabled) { asinh = it; apply() }
         val bins = stack.array("histogram").map { it.jsonPrimitive.floatOrNull ?: 0f }
         if (bins.size == 256) Canvas(Modifier.fillMaxWidth().height(64.dp).background(MaterialTheme.colorScheme.surfaceContainer)) {
             val maximum = bins.maxOrNull()?.coerceAtLeast(1f) ?: 1f
             for (i in 1..255) drawLine(Color(0xFFB8E3E6), Offset((i - 1) * size.width / 255, size.height * (1 - bins[i - 1] / maximum)), Offset(i * size.width / 255, size.height * (1 - bins[i] / maximum)), 1.5f)
         }
-        listOf("Low", "Mid", "High").forEach { name ->
+        if (!auto) listOf("Low", "Mid", "High").forEach { name ->
             val value = when(name) { "Low" -> low; "Mid" -> mid; else -> high }
             val range = when(name) { "Low" -> 0f..(high - .0001f).coerceAtLeast(.0001f); "Mid" -> .002f.. .998f; else -> (low + .0001f)..1f }
             Row(verticalAlignment = Alignment.CenterVertically) { Text(name, Modifier.width(40.dp)); Slider(value, { dragging = true; when(name) { "Low" -> low = it; "Mid" -> mid = it; else -> high = it } }, Modifier.weight(1f), enabled = state.authenticated && !state.busy, valueRange = range, onValueChangeFinished = ::apply) }
         }
-        TextButton(onClick = { low = 0f; mid = .25f; high = 1f; asinh = false; apply() }, enabled = state.authenticated && !state.busy) { Text("Reset display") }
+        TextButton(onClick = { low = 0f; mid = .25f; high = 1f; asinh = false; auto = false; mask = 0; preset = 0; strength = 1f; apply() }, enabled = state.authenticated && !state.busy) { Text("Reset display") }
         if (stack.text("astrometry").isNotEmpty()) Text(stack.text("astrometry"), style = MaterialTheme.typography.bodySmall)
         if (stack.text("final_file").isNotEmpty()) Text(stack.text("final_file"), style = MaterialTheme.typography.labelSmall)
     }

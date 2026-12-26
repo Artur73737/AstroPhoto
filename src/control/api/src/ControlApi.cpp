@@ -170,6 +170,7 @@ J snapshot(const Snapshot& s) {
     const char* pointPhases[]{"idle", "running", "complete", "failed", "cancelled"};
     const auto& point = s.pointAutofocus;
     const auto& st = s.stack;
+    const auto stretch = st.preview ? st.preview->display.stretch : PreviewStretch{};
     J files = J::array();
     for (const auto& p : s.lastCapture.files)
         files.push_back(utf8(p));
@@ -225,6 +226,11 @@ J snapshot(const Snapshot& s) {
           {"delay_remaining", st.delayRemaining},
           {"integrated_seconds", st.integratedSeconds},
           {"revision", st.preview ? st.preview->revision : 0},
+          {"auto_stretch", stretch.automatic},
+          {"stretch_target", int(stretch.target)},
+          {"stretch_strength", stretch.strength},
+          {"stretch_mask", int(stretch.hydrogenAlpha) | (stretch.hydrogenBeta << 1) |
+                           (stretch.oxygenIII << 2) | (stretch.sulphurII << 3)},
           {"asinh", st.preview ? st.preview->display.asinh : false},
           {"low", st.preview ? st.preview->display.low : 0.f},
           {"mid", st.preview ? st.preview->display.mid : .25f},
@@ -560,7 +566,17 @@ ControlJson ControlApi::call(const J& request, const std::function<J(const J&)>&
             c.pointV = p.at("v").get<double>();
             const auto high = p.at("value").get<float>();
             c.asinhStretch = p.value("asinh", s.stack.preview ? s.stack.preview->display.asinh : false);
-            validateStackDisplay({float(c.pointU), float(c.pointV), high, c.asinhStretch});
+            auto& stretch = c.previewStretch;
+            stretch.automatic = p.value("auto_stretch", false);
+            stretch.target = PreviewStretch::Target(p.contains("stretch_target") ? integer(p.at("stretch_target")) : 0);
+            stretch.strength = p.value("stretch_strength", 1.f);
+            const int mask = p.contains("stretch_mask") ? integer(p.at("stretch_mask")) : 0;
+            if (mask < 0 || mask > 15) throw std::invalid_argument("Invalid RGB emphasis mask");
+            stretch.hydrogenAlpha = mask & 1;
+            stretch.hydrogenBeta = mask & 2;
+            stretch.oxygenIII = mask & 4;
+            stretch.sulphurII = mask & 8;
+            validateStackDisplay({float(c.pointU), float(c.pointV), high, c.asinhStretch, stretch});
             c.value = std::uint32_t(high * 1000000);
         }
         if (c.action == Action::StartPointFocus) {

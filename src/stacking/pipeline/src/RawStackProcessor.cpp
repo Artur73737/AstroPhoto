@@ -295,6 +295,7 @@ class Processor final : public IStackProcessor {
             haveBackground_ = false;
             sourceSignature_ = nullptr;
             display_ = {};
+            display_.stretch.automatic = options_.frameType == "Light";
             seconds_ = 0;
             fatal_ = false;
             begun_ = true;
@@ -302,7 +303,7 @@ class Processor final : public IStackProcessor {
                 {"schema_version", 1},
                 {"status", "running"},
                 {"alignment", options_.alignment},
-                {"integration", "linear RGB mean; bilinear registration; online sigma rejection after 5 samples"},
+                {"integration", "linear RGB mean; bilinear registration"},
                 {"raw_decoder",
                  "LibRaw 16-bit linear sRGB, first RAW white balance frozen before demosaic, camera colour matrix, no "
                  "auto brightness or scene white-point scaling"},
@@ -313,9 +314,10 @@ class Processor final : public IStackProcessor {
                 {"calibration", Json::parse(calibration_->report())}};
             report_["integration"] = options_.drizzleScale > 1 ? "area-overlap RGB drizzle; weighted online mean"
                                                                : "bilinear registration; online mean";
+            report_["minimum_rejection_samples"] = kMinimumRejectionSamples;
             report_["rejection"] = !options_.rejection ? "off"
                                    : options_.winsorizedRejection
-                                       ? "online Winsor limits after 5 samples"
+                                       ? "online Winsor limits after 8 samples"
                                        : "online sigma after 8 samples (prediction interval)";
             if (calibration_->enabled() || options_.frameType != "Light")
                 report_["raw_decoder"] =

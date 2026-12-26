@@ -72,7 +72,12 @@ bool localMaximum(const std::vector<float>& y, int w, std::size_t p) {
     const float peak = y[p];
     for (int dy = -1; dy <= 1; ++dy)
         for (int dx = -1; dx <= 1; ++dx)
-            if ((dx || dy) && y[p + dy * w + dx] >= peak) return false;
+            if (dx || dy) {
+                // Quantized unsaturated peaks can tie across adjacent pixels.
+                // Measure the first one only, keeping the subpixel centroid.
+                const auto neighbour = p + dy * w + dx;
+                if (y[neighbour] > peak || (y[neighbour] == peak && neighbour < p)) return false;
+            }
     return true;
 }
 // Local 64x64 background / MAD protects faint stars from gradients.

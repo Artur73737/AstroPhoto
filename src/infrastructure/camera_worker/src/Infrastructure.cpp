@@ -301,7 +301,7 @@ CameraWorker::CameraWorker(Mailbox& mailbox, Config config, std::filesystem::pat
                         if (cmd.action == Action::StackStretch) {
                             if (!stacking) throw std::logic_error("Stacking unavailable");
                             stacking->display(
-                                {float(cmd.pointU), float(cmd.pointV), cmd.value / 1000000.f, cmd.asinhStretch});
+                                {float(cmd.pointU), float(cmd.pointV), cmd.value / 1000000.f, cmd.asinhStretch, cmd.previewStretch});
                             mailbox.complete(cmd.id);
                             continue;
                         }

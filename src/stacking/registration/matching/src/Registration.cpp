@@ -12,8 +12,12 @@ namespace astro::stacking {
 using detail::median;using detail::validImage;using detail::dist;
 Alignment align(const std::vector<Point>& ref, const std::vector<Point>& cur, int w, int h, const StackOptions& o) {
     Alignment best;
-    best.reason = "Insufficient distributed alignment stars";
-    const int required = std::max(o.minimumStars, int(std::ceil(std::min(ref.size(), cur.size()) * .2)));
+    // Tile quotas and noise can replace many detections between frames. Require a
+    // distributed, statistically significant consensus, not 20% of all detections.
+    const int required = std::max(o.minimumStars, int(std::ceil(std::min(ref.size(), cur.size()) * .10)));
+    best.reason = std::min(ref.size(), cur.size()) < required
+        ? "Too few stars: " + std::to_string(std::min(ref.size(), cur.size())) + "/" + std::to_string(required)
+        : "Stars too concentrated for alignment";
     if (ref.size() < required || cur.size() < required || !coverage(ref, w, h) || !coverage(cur, w, h)) return best;
     // Spatial bins bound nearest-neighbour cost for each candidate transform.
     auto key = [](int x, int y) { return (std::uint64_t(std::uint32_t(x)) << 32) | std::uint32_t(y); };
@@ -49,15 +53,31 @@ Alignment align(const std::vector<Point>& ref, const std::vector<Point>& cur, in
             if (owner[j] >= 0) pairs.emplace_back(ref[owner[j]], cur[j]);
         return pairs;
     };
+    int mostPairs = 0;
     auto assess = [&](Transform t) {
         if (!plausible(t)) return;
         auto pairs = matches(t, 4);
-        if (pairs.size() < required) return;
-        for (int k = 0; k < 3; ++k) {
-            t = o.affineAlignment ? fitAffine(pairs) : fitSimilarity(pairs);
-            if (!plausible(t)) return;
-            pairs = matches(t, k == 0 ? 3 : 2);
+        for (int k = 0; k < 4; ++k) {
+            mostPairs = std::max(mostPairs, int(pairs.size()));
             if (pairs.size() < required) return;
+            try {
+                t = o.affineAlignment ? fitAffine(pairs) : fitSimilarity(pairs);
+            } catch (const std::invalid_argument&) {
+                return; // A degenerate candidate must not abort the other hypotheses.
+            }
+            if (!plausible(t)) return;
+            if (k == 3) break;
+            pairs = matches(t, k == 0 ? 3 : 2);
+            if (k == 2 && pairs.size() > required) {
+                std::vector<float> errors;
+                for (auto [r, s] : pairs) errors.push_back(float(dist(t.apply(r), s)));
+                const double cutoff = std::max(.5, 3. * median(errors));
+                auto inliers = pairs;
+                std::erase_if(inliers, [&](const auto& pair) {
+                    return dist(t.apply(pair.first), pair.second) > cutoff;
+                });
+                if (inliers.size() >= required) pairs.swap(inliers);
+            }
         }
         double err = 0;
         std::vector<Point> a, b;
@@ -67,7 +87,13 @@ Alignment align(const std::vector<Point>& ref, const std::vector<Point>& cur, in
             b.push_back(s);
         }
         double rms = std::sqrt(err / pairs.size()), ov = overlap(t, w, h);
-        if (rms > o.maximumRms || ov < .25 || !coverage(a, w, h) || !coverage(b, w, h)) return;
+        auto reject = [&](std::string reason) {
+            if (!best.accepted && pairs.size() > best.matches)
+                best = {false, t, int(pairs.size()), rms, ov, std::move(reason)};
+        };
+        if (rms > o.maximumRms) return reject("Alignment RMS exceeds " + std::to_string(o.maximumRms) + " px");
+        if (ov < .25) return reject("Alignment overlap below 25%");
+        if (!coverage(a, w, h) || !coverage(b, w, h)) return reject("Matched stars too concentrated");
         // Reject likely accidental correspondences using a conservative local-density test.
         double expected = 0;
         int observed = 0;
@@ -82,12 +108,33 @@ Alignment align(const std::vector<Point>& ref, const std::vector<Point>& cur, in
             if (dist(t.apply(r), s) <= 1) ++observed;
         if (observed <= expected || (expected > 0 && observed - expected - observed * std::log(observed / expected) >
                                                          std::log(1e-5 / (3 * 32768))))
-            return;
+            return reject("Star matches consistent with chance");
         if (!best.accepted || pairs.size() > best.matches || (pairs.size() == best.matches && rms < best.rms))
             best = {true, t, int(pairs.size()), rms, ov, "Aligned and integrated"};
     };
     assess({});
     if (best.accepted) return best;
+    // Vote for common drift before trying triangles. Even if the brightest
+    // subsets differ, repeated translations remain a strong seed for refinement.
+    struct Vote { int count{}; double x{}, y{}; };
+    std::unordered_map<std::uint64_t, Vote> bins;
+    std::vector<Vote> seeds;
+    for (auto r : ref)
+        for (auto s : cur) {
+            const double x = s.x - r.x, y = s.y - r.y;
+            auto& v = bins[key(int(std::floor(x / 4)), int(std::floor(y / 4)))];
+            ++v.count;
+            v.x += x;
+            v.y += y;
+        }
+    for (const auto& [id, v] : bins)
+        if (v.count >= 3) seeds.push_back(v);
+    const auto limit = seeds.begin() + std::min<std::size_t>(seeds.size(), 12);
+    std::partial_sort(seeds.begin(), limit, seeds.end(), [](auto a, auto b) { return a.count > b.count; });
+    for (auto it = seeds.begin(); it != limit; ++it) {
+        assess({1, 0, it->x / it->count, 0, 1, it->y / it->count});
+        if (best.accepted) return best;
+    }
     // Canonical triangles provide translation/rotation-invariant hypotheses.
     struct Tri {
         std::array<Point, 3> p;
@@ -200,7 +247,10 @@ Alignment align(const std::vector<Point>& ref, const std::vector<Point>& cur, in
             if (trials >= 4096) break;
         }
     }
-    if (!best.accepted) best.reason = "Alignment rejected: insufficient unique matches, geometry or residual quality";
+    if (!best.accepted && !best.matches)
+        best.reason = mostPairs < required
+            ? "Too few unique matches: " + std::to_string(mostPairs) + "/" + std::to_string(required)
+            : "No stable transform within scale, rotation and residual limits";
     return best;
 }
 

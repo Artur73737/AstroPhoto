@@ -35,6 +35,107 @@ LinearImage image(const std::vector<Point>& stars, int w = 512, int h = 384) {
     return i;
 }
 }  // namespace
+TEST(StackDetection, TiedPeaksHaveOneSubpixelCentroid) {
+    auto stars = detectStars(image({{100.5, 120.5}}), 5);
+    ASSERT_EQ(stars.size(), 1u);
+    EXPECT_NEAR(stars.front().x, 100.5, .05);
+    EXPECT_NEAR(stars.front().y, 120.5, .05);
+}
+TEST(StackAlignment, RecoversDistributedDriftWithFewSharedDetections) {
+    auto ref = field(), cur = ref;
+    std::mt19937 r(934);
+    for (int i = 0; i < int(cur.size()); ++i) {
+        if (i < 55)
+            cur[i] = {double(r() % 510), double(r() % 380)};
+        else {
+            cur[i].x += 12.3;
+            cur[i].y -= 7.5;
+        }
+    }
+    auto result = align(ref, cur, 512, 384, {});
+    ASSERT_TRUE(result.accepted) << result.reason;
+    EXPECT_NEAR(result.transform.tx, 12.3, .1);
+    EXPECT_NEAR(result.transform.ty, -7.5, .1);
+    StackOptions strict;
+    strict.minimumStars = 20;
+    EXPECT_FALSE(align(ref, cur, 512, 384, strict).accepted);
+}
+TEST(StackPreview, AutoStretchRevealsWeakSignalAndLeavesLinearImageIntact) {
+    LinearImage input{64, 64, std::vector<float>(64 * 64 * 3, .015f)};
+    for (int c = 0; c < 3; ++c) input.rgb[c] += .0001f;
+    Accumulator a;
+    a.add(input, {}, {});
+    const auto original = render(a, {}, 1);
+    StackDisplay d;
+    d.stretch.automatic = true;
+    const auto automatic = render(a, d, 2);
+    EXPECT_GT(int(automatic.rgba[0]) - automatic.rgba[4], 20);
+    for (int target = 0; target < int(PreviewStretch::Target::Count); ++target) {
+        d.stretch.target = PreviewStretch::Target(target);
+        for (int mask = 0; mask < 16; ++mask) {
+            d.stretch.hydrogenAlpha = mask & 1;
+            d.stretch.hydrogenBeta = mask & 2;
+            d.stretch.oxygenIII = mask & 4;
+            d.stretch.sulphurII = mask & 8;
+            auto p = render(a, d, 3);
+            EXPECT_EQ(p.histogram, original.histogram);
+            EXPECT_GT(p.rgba16[0], p.rgba16[4]);
+            EXPECT_FLOAT_EQ(a.value(0, 0), input.rgb[0]);
+        }
+    }
+    EXPECT_EQ(render(a, {}, 4).rgba16, original.rgba16);
+    d.stretch.strength = 0;
+    EXPECT_THROW(render(a, d, 5), std::invalid_argument);
+}
+TEST(StackAlignment, ReplayCanonLightSequence) {
+    const auto path = std::getenv("ASTRO_STACK_CANON_REPLAY");
+    if (!path) GTEST_SKIP() << "Set ASTRO_STACK_CANON_REPLAY to a Canon validation directory";
+    const auto root = std::filesystem::temp_directory_path() /
+        ("astro-canon-replay-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(root);
+    auto processor = makeStackProcessor();
+    processor->begin(root, {}, "{}");
+    auto wait = [&] {
+        StackProcessResult result;
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(90);
+        do {
+            result = processor->poll();
+            if (result.ready) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        } while (std::chrono::steady_clock::now() < end);
+        return result;
+    };
+    ASSERT_TRUE(wait().prepared);
+    int accepted = 0;
+    for (int i = 1; ; ++i) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "Light_%06d.CR2", i);
+        const auto file = std::filesystem::path(path) / name;
+        if (!std::filesystem::exists(file)) break;
+        processor->submit({{file}, 0, i});
+        const auto m = wait();
+        std::cout << name << " stars=" << m.stars << " matches=" << m.matches << " rms=" << m.rms
+                  << " " << m.detail << std::endl;
+        ASSERT_TRUE(m.ready && !m.fatal) << m.detail;
+        if (m.accepted) {
+            ++accepted;
+            EXPECT_LE(m.rms, 1.);
+        } else {
+            EXPECT_FALSE(m.detail.empty());
+        }
+        ASSERT_TRUE(m.preview);
+        EXPECT_TRUE(m.preview->display.stretch.automatic);
+    }
+    const auto expected = std::getenv("ASTRO_STACK_EXPECT_ACCEPTED");
+    if (expected) EXPECT_EQ(accepted, std::stoi(expected));
+    EXPECT_GT(accepted, 0);
+    processor->finish("Canon regression");
+    const auto final = wait();
+    EXPECT_TRUE(final.finalized && !final.fatal) << final.detail;
+    EXPECT_TRUE(std::filesystem::exists(root / "stack-linear.fits"));
+    processor.reset();
+    std::filesystem::remove_all(root);
+}
 TEST(StackAlignment, FindsSubpixelTranslationRotationDespiteOutliers) {
     auto ref = field(), cur = ref;
     double angle = .027;

@@ -26,7 +26,15 @@ struct Observation {
         roll{}, rollTolerance{.1};
     bool physicalContractConfirmed{}, rigid{}, mirrored{}, inverted{};
 };
+struct PoleCorrection {
+    double azimuth{}, altitude{}, separation{};
+    static constexpr double tolerance = .3;
+    bool withinTolerance() const { return separation <= tolerance + 1e-10; }
+};
+PoleCorrection imagePoleOffset(const Wcs&, Pixel pole);
+PoleCorrection poleCorrection(Horizontal pointing, double latitude);
 struct Result {
+    PoleCorrection correction;
     Horizontal centre;
     std::array<Horizontal, 4> corners;
     std::optional<Pixel> northHorizon, pole;

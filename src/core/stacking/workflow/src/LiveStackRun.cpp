@@ -63,7 +63,9 @@ void validateStack(const StackOptions& o) {
 }
 void validateStackDisplay(const StackDisplay& d) {
     if (!std::isfinite(d.low) || !std::isfinite(d.mid) || !std::isfinite(d.high) || d.low < 0 || d.high > 1 ||
-        d.low >= d.high || d.mid <= .001f || d.mid >= .999f)
+        d.low >= d.high || d.mid <= .001f || d.mid >= .999f ||
+        d.stretch.target < PreviewStretch::Target::General || d.stretch.target >= PreviewStretch::Target::Count ||
+        !std::isfinite(d.stretch.strength) || d.stretch.strength < .25f || d.stretch.strength > 4.f)
         throw std::invalid_argument("Invalid stack display levels");
 }
 LiveStackRun::LiveStackRun(ICamera& c, IFileSystem& f, IClock& t, IStackProcessor& p, Log l)

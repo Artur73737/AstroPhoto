@@ -47,6 +47,22 @@ TEST_F(ProtocolTest, NegotiatesVersionAndListsCompleteSchemas) {
     for (auto it = config["star_autofocus"].begin(); it != config["star_autofocus"].end(); ++it)
         EXPECT_TRUE(schema["settings"]["properties"]["star_autofocus"]["properties"].contains(it.key())) << it.key();
 }
+TEST_F(ProtocolTest, StackStretchPreservesManualControlsAndForwardsAutoPreview) {
+    Json args{{"low", .01}, {"mid", .2}, {"high", .8}, {"asinh", true}};
+    protocol.dispatch(tool("stack_stretch", args));
+    EXPECT_EQ(last["action"], "stack_stretch");
+    EXPECT_EQ(last["u"], .01);
+    EXPECT_EQ(last["v"], .2);
+    EXPECT_EQ(last["value"], .8);
+    EXPECT_FALSE(last.contains("auto_stretch"));
+    args.update(Json{{"auto_stretch", true}, {"stretch_target", 3}, {"stretch_mask", 15}, {"stretch_strength", 1.5}});
+    protocol.dispatch(tool("stack_stretch", args));
+    EXPECT_EQ(method, "command");
+    EXPECT_EQ(last["auto_stretch"], true);
+    EXPECT_EQ(last["stretch_target"], 3);
+    EXPECT_EQ(last["stretch_mask"], 15);
+    EXPECT_EQ(last["stretch_strength"], 1.5);
+}
 TEST_F(ProtocolTest, InvalidAndUnknownMessagesNeverMutate) {
     EXPECT_EQ(protocol.dispatch(Json::array())->at("error")["code"], -32600);
     EXPECT_EQ(protocol.dispatch({{"jsonrpc", "2.0"}, {"id", 1}, {"method", "unknown"}})->at("error")["code"], -32601);

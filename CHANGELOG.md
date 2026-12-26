@@ -8,6 +8,14 @@ bundled under one GitHub release tag.
 
 ## [Unreleased]
 
+## [0.10.11] - 2026-12-26
+
+- Recover more live stack frames with drift voting, robust registration and
+  subpixel detection of tied peaks. Report specific alignment failures.
+- Add automatic, display-only stretch for Windows and Android Remote 0.4.10
+  with target presets, adjustable strength and combinable RGB emphasis.
+- Show signed horizontal and vertical pointing corrections in True North.
+
 ## [0.10.10] - 2026-12-07
 
 - Prioritize remote camera controls and serve binary Live View previews off the

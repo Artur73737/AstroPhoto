@@ -368,6 +368,7 @@ struct Command {
     double pointU{.5}, pointV{.5};
     int pointTimeoutSeconds{30};
     bool asinhStretch{};
+    PreviewStretch previewStretch;
     int controlId{};
     std::int64_t controlValue{};
     bool controlAutomatic{};

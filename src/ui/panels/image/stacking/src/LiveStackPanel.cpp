@@ -220,31 +220,61 @@ void MainWindow::stackLevels(const Snapshot& s) {
                              {width, ImGui::GetFontSize() * 5});
     else
         ImGui::Dummy({width, ImGui::GetFontSize() * 5});
-    bool changed = ImGui::Checkbox("Asinh stretch", &stackDisplay_.asinh);
-    if (ImGui::BeginTable("##levels", 2, ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Level", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3);
-        ImGui::TableSetupColumn("Value");
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted("Low");
-        ImGui::TableNextColumn();
+    auto& stretch = stackDisplay_.stretch;
+    ImGui::BeginDisabled(!st.preview);
+    bool changed = ImGui::Checkbox(label("Auto stretch (preview only)", "Stretch auto (solo anteprima)"),
+                                   &stretch.automatic);
+    if (stretch.automatic) {
+        const char* targets[] = {label("General", "Generale"), label("Nebula", "Nebulosa"),
+                                 label("Emission nebula", "Nebulosa a emissione"),
+                                 label("Reflection nebula", "Nebulosa a riflessione"),
+                                 label("Comet", "Cometa"), label("Galaxy", "Galassia")};
+        int target = int(stretch.target);
         ImGui::SetNextItemWidth(-1);
-        changed |=
-            ImGui::SliderFloat("##low", &stackDisplay_.low, 0, std::max(0.f, stackDisplay_.high - .0001f), "%.4f");
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted("Mid");
-        ImGui::TableNextColumn();
+        if (ImGui::Combo("##stretchTarget", &target, targets, IM_ARRAYSIZE(targets))) {
+            stretch.target = PreviewStretch::Target(target);
+            changed = true;
+        }
+        ImGui::TextUnformatted(label("Strength", "Intensita"));
         ImGui::SetNextItemWidth(-1);
-        changed |= ImGui::SliderFloat("##mid", &stackDisplay_.mid, .002f, .998f, "%.3f", ImGuiSliderFlags_Logarithmic);
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted("High");
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-1);
-        changed |= ImGui::SliderFloat("##high", &stackDisplay_.high, stackDisplay_.low + .0001f, 1, "%.4f",
-                                      ImGuiSliderFlags_Logarithmic);
-        ImGui::EndTable();
+        changed |= ImGui::SliderFloat("##autoStrength", &stretch.strength, .25f, 4.f, "%.2fx",
+                                       ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::TreeNode(label("RGB emphasis", "Enfasi RGB"))) {
+            ImGui::TextWrapped("%s", label("Combine colours freely. No spectral separation.",
+                                            "Colori combinabili. Nessuna separazione spettrale."));
+            changed |= ImGui::Checkbox("H-alpha", &stretch.hydrogenAlpha);
+            changed |= ImGui::Checkbox("H-beta", &stretch.hydrogenBeta);
+            changed |= ImGui::Checkbox("O III", &stretch.oxygenIII);
+            changed |= ImGui::Checkbox("S II", &stretch.sulphurII);
+            ImGui::TreePop();
+        }
+    } else {
+        changed |= ImGui::Checkbox("Asinh stretch", &stackDisplay_.asinh);
+        if (ImGui::BeginTable("##levels", 2, ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("Level", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3);
+            ImGui::TableSetupColumn("Value");
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted("Low");
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-1);
+            changed |=
+                ImGui::SliderFloat("##low", &stackDisplay_.low, 0, std::max(0.f, stackDisplay_.high - .0001f), "%.4f");
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted("Mid");
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-1);
+            changed |= ImGui::SliderFloat("##mid", &stackDisplay_.mid, .002f, .998f, "%.3f", ImGuiSliderFlags_Logarithmic);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted("High");
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-1);
+            changed |= ImGui::SliderFloat("##high", &stackDisplay_.high, stackDisplay_.low + .0001f, 1, "%.4f",
+                                          ImGuiSliderFlags_Logarithmic);
+            ImGui::EndTable();
+        }
     }
     if (ImGui::SmallButton(label("Reset display", "Ripristina livelli"))) {
         stackDisplay_ = {};
@@ -257,8 +287,10 @@ void MainWindow::stackLevels(const Snapshot& s) {
         c.pointV = stackDisplay_.mid;
         c.value = std::uint32_t(stackDisplay_.high * 1000000);
         c.asinhStretch = stackDisplay_.asinh;
+        c.previewStretch = stretch;
         mailbox_.send(c);
     }
+    ImGui::EndDisabled();
     ImGui::EndGroup();
 }
 }  // namespace astro::ui
