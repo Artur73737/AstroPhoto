@@ -25,11 +25,12 @@ void MainWindow::stackControls(const Snapshot& s) {
     if (ImGui::Button("Stop")) send(Action::StopStack);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::TextUnformatted(st.phase.c_str());
     ImGui::BeginDisabled(!st.active || st.stopping);
     if (ImGui::Button(st.pauseRequested ? label("Resume", "Riprendi") : label("Pause", "Pausa")))
         send(st.pauseRequested ? Action::ResumeStack : Action::PauseStack);
     ImGui::EndDisabled();
+    widgets::sameLineIfFits(st.phase.c_str());
+    ImGui::TextWrapped("%s", st.phase.c_str());
     ImGui::BeginDisabled(st.active);
     if (ImGui::TreeNode(label("Rebuild from CR2 folder", "Ricostruisci da cartella CR2"))) {
         ImGui::TextWrapped("%s", label("Empty = camera. Select the frames folder of an interrupted run to rebuild into "
@@ -62,8 +63,11 @@ void MainWindow::stackControls(const Snapshot& s) {
                                        "Prepara manualmente tappo / illuminazione flat. Salva master Bayer float e CR2 "
                                        "originali; usa la cartella frames per calibrare."));
     ImGui::Checkbox(label("Use homogeneous sequence plan", "Usa sequenza omogenea"), &o.fromSequence);
-    ImGui::Checkbox(label("Rebuild interrupted run on startup", "Ricostruisci sessione interrotta all avvio"),
-                    &o.autoRebuild);
+    const char* rebuild = label("Rebuild interrupted run on startup", "Ricostruisci sessione interrotta all avvio");
+    if (ImGui::CalcTextSize(rebuild).x + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x >
+        ImGui::GetContentRegionAvail().x)
+        rebuild = label("Rebuild interrupted run\non startup", "Ricostruisci sessione interrotta\nall avvio");
+    ImGui::Checkbox(rebuild, &o.autoRebuild);
     bool infinite = o.frames == 0;
     if (ImGui::Checkbox(label("Until stopped", "Fino a Stop"), &infinite)) o.frames = infinite ? 0 : 50;
     if (!infinite) {

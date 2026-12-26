@@ -431,12 +431,12 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
         const auto camera = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, cameraWidth, nullptr, &center);
         const float toolsHeight = std::clamp(em(18) / std::max(1.f, size.y), .20f, .36f);
         auto tools = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, toolsHeight, nullptr, &center);
+        // Match the lower tools to the preview and inspector above.
+        const float width = std::max(1.f, size.x * (1.f - cameraWidth));
+        const float inspector = std::min(em(25) / width, .32f);
         const auto sequence = ImGui::DockBuilderSplitNode(
-            tools, ImGuiDir_Left, kind == WorkspaceLayout::Compact ? .54f : .38f, nullptr, &tools);
-        const auto output = kind == WorkspaceLayout::Compact
-                                ? tools
-                                : ImGui::DockBuilderSplitNode(tools, ImGuiDir_Left, .47f, nullptr, &tools);
-        panelDocks_ = {camera, center, sequence, output, tools};
+            tools, ImGuiDir_Left, kind == WorkspaceLayout::Compact ? .54f : 1.f - inspector, nullptr, &tools);
+        panelDocks_ = {camera, center, sequence, tools, tools};
         const char* titles[]{cameraTitle, liveTitle, sequenceTitle, outputTitle, logTitle};
         for (size_t i = 0; i < panelDocks_.size(); ++i)
             ImGui::DockBuilderDockWindow(titles[i], panelDocks_[i]);

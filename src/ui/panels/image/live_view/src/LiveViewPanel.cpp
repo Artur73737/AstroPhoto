@@ -12,60 +12,51 @@ using namespace widgets;
 void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Preview stack) {
     const bool asi = s.cameraModule.id == "zwo_asi";
     if (asi) viewLive_ = true;
-    const int edges[] = {0, 640, 1024, 1600, 2048};
-    const char* labels[] = {"Native", "640 px", "1024 px", "1600 px", "2048 px"};
-    const auto edgeLabel = config_.liveViewMaxEdge ? std::to_string(config_.liveViewMaxEdge) + " px" : "Native";
-    ImGui::SetNextItemWidth(130);
-    if (ImGui::BeginCombo("Live View resolution", edgeLabel.c_str())) {
-        for (int i = 0; i < 5; ++i)
-            if (ImGui::Selectable(labels[i], config_.liveViewMaxEdge == edges[i]))
-                config_.liveViewMaxEdge = edges[i];
-        ImGui::EndCombo();
+    if (!asi && !viewZwo_ && s.lastCapture.revision != seenCapture_) {
+        seenCapture_ = s.lastCapture.revision;
+        captureImageView_.reset();
+        viewLive_ = false;
+    }
+
+    // Camera events and MCP can switch views independently of mouse input.
+    enum Mode { Shot, Stream, Stack, North };
+    const Mode requested = viewZwo_ ? North : viewStack_ ? Stack : viewLive_ ? Stream : Shot;
+    auto* storage = ImGui::GetStateStorage();
+    const auto key = ImGui::GetID("Last image mode");
+    const bool sync = storage->GetInt(key, -1) != requested;
+    Mode selected = requested;
+    if (ImGui::BeginTabBar("Image modes", ImGuiTabBarFlags_FittingPolicyScroll)) {
+        auto tab = [&](const char* title, Mode mode) {
+            const auto flags = sync && requested == mode ? ImGuiTabItemFlags_SetSelected : 0;
+            const auto id = std::string(title) + "###mode" + std::to_string(mode);
+            if (ImGui::BeginTabItem(id.c_str(), nullptr, flags)) {
+                if (!sync) selected = mode;
+                ImGui::EndTabItem();
+            }
+        };
+        if (!asi) tab(tr("Scatto corrente"), Shot);
+        tab(asi ? (config_.language == "en" ? "Sensor stream" : "Flusso sensore") : "Live View", Stream);
+        tab("Live stacking", Stack);
+#ifdef ASTRO_WITH_ZWO
+        tab("Plate solve / True North", North);
+#endif
+        ImGui::EndTabBar();
+    }
+    storage->SetInt(key, selected);
+    if (selected != requested) {
+        viewZwo_ = selected == North;
+        viewStack_ = selected == Stack;
+        viewLive_ = asi || selected == Stream;
+        if (selected == Stream) seenCapture_ = s.lastCapture.revision;
     }
 #ifdef ASTRO_WITH_ZWO
-
-    sameLineIfFits("Plate solve / True North");
-    ImGui::Checkbox("Plate solve / True North", &viewZwo_);
     if (viewZwo_) {
         bindNorthCamera(mailbox_, config_);
         zwoNorthWorkspace();
         return;
     }
 #endif
-    if (!asi && s.lastCapture.revision != seenCapture_) {
-        seenCapture_ = s.lastCapture.revision;
-        captureImageView_.reset();
-        viewLive_ = false;
-    }
-    sameLineIfFits("Live stacking");
-    if (ImGui::RadioButton("Live stacking", viewStack_)) {
-        viewStack_ = true;
-        viewLive_ = false;
-    }
-    if (!asi) {
-        sameLineIfFits(tr("Scatto corrente"));
-        if (ImGui::RadioButton(tr("Scatto corrente"), !viewLive_ && !viewStack_)) {
-            viewLive_ = false;
-            viewStack_ = false;
-        }
-        sameLineIfFits("Live View");
-        if (ImGui::RadioButton("Live View", viewLive_ && !viewStack_)) {
-            viewLive_ = true;
-            viewStack_ = false;
-        }
-    } else {
-        sameLineIfFits("Sensor stream");
-        if (viewStack_) {
-            if (ImGui::Button(config_.language == "en" ? "Sensor stream" : "Flusso sensore")) viewStack_ = false;
-        } else
-            ImGui::TextUnformatted(
-                s.recording.active
-                    ? (config_.language == "en" ? "Sensor stream | saving" : "Flusso sensore | salvataggio")
-                    : (config_.language == "en" ? "Sensor stream | preview only" : "Flusso sensore | solo anteprima"));
-        viewLive_ = true;
-    }
     if (viewStack_) {
-        ImGui::Separator();
         displayedFps_.reset();
         const auto available = ImGui::GetContentRegionAvail();
         const bool narrow = available.x < em(50);
@@ -81,11 +72,8 @@ void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Pre
             stackLevels(s);
             ImGui::EndChild();
         };
-        if (!narrow) {
-            controls();
-            ImGui::SameLine();
-        }
-        ImGui::BeginChild("Preview", {0, previewHeight}, ImGuiChildFlags_Borders,
+        const float width = narrow ? 0.f : available.x - controlsWidth - ImGui::GetStyle().ItemSpacing.x;
+        ImGui::BeginChild("Preview", {width, previewHeight}, ImGuiChildFlags_Borders,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         const auto pos = ImGui::GetCursorScreenPos(), size = ImGui::GetContentRegionAvail();
         if (s.stack.preview && stack.texture && stack.width > 0 && stack.height > 0) {
@@ -113,30 +101,12 @@ void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Pre
         draw.AddRectFilled({at.x - 4, at.y - 3}, {at.x + label.x + 4, at.y + label.y + 3}, IM_COL32(0, 0, 0, 210), 4);
         draw.AddText(at, IM_COL32_WHITE, count);
         ImGui::EndChild();
-        if (narrow) controls();
+        if (!narrow) ImGui::SameLine();
+        controls();
         return;
     }
-    if (!asi && viewLive_) {
-        sameLineIfFits(tr("Avvia Live"));
-        ImGui::BeginDisabled(!s.connected || active(s));
-        if (ImGui::Button(s.liveView ? tr("Ferma Live") : tr("Avvia Live"))) send(Action::LiveView, !s.liveView);
-        ImGui::EndDisabled();
-        if (s.cameraModule.id != "zwo_asi") {
-            sameLineIfFits("Turbo Live Stream");
-            ImGui::BeginDisabled(active(s));
-            ImGui::Checkbox("Turbo Live Stream", &config_.turboLiveStream);
-            ImGui::EndDisabled();
-            help(tr(
-                "Massima frequenza disponibile. Qualita, peaking e istogrammi invariati; maggiore uso di rete e CPU."));
-        }
-    } else if (!asi) {
-        sameLineIfFits(tr("Scatta"));
-        ImGui::BeginDisabled(!s.connected || active(s));
-        if (ImGui::Button(tr("Scatta"))) single(s);
-        ImGui::EndDisabled();
-        if (!captured.status.empty()) ImGui::TextWrapped("%s", translatedMessage(captured.status).c_str());
-    }
-    ImGui::Separator();
+    if (!viewLive_ && !captured.status.empty())
+        ImGui::TextWrapped("%s", translatedMessage(captured.status).c_str());
     const auto p = viewLive_ ? live : captured;
     if (!viewLive_ || !s.connected || !s.liveView || !p.texture) displayedFps_.reset();
     const double fps =
@@ -312,6 +282,39 @@ void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Pre
     ImGui::BeginChild("Focus controls",
                       {0, stacked ? std::max(em(6), ImGui::GetContentRegionAvail().y) : std::max(em(6), available.y)},
                       ImGuiChildFlags_Borders);
+    if (viewLive_) {
+        if (asi) {
+            ImGui::TextWrapped("%s", s.recording.active
+                ? (config_.language == "en" ? "Sensor stream | saving" : "Flusso sensore | salvataggio")
+                : (config_.language == "en" ? "Sensor stream | preview only" : "Flusso sensore | solo anteprima"));
+        } else {
+            ImGui::BeginDisabled(!s.connected || active(s));
+            if (ImGui::Button(s.liveView ? tr("Ferma Live") : tr("Avvia Live"), {-1, 0}))
+                send(Action::LiveView, !s.liveView);
+            ImGui::EndDisabled();
+        }
+        if (form("Live resolution", 9)) {
+            field(config_.language == "en" ? "Resolution" : "Risoluzione");
+            const auto label = config_.liveViewMaxEdge ? std::to_string(config_.liveViewMaxEdge) + " px" : "Native";
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##resolution", label.c_str())) {
+                for (int edge : {0, 640, 1024, 1600, 2048}) {
+                    const auto name = edge ? std::to_string(edge) + " px" : "Native";
+                    if (ImGui::Selectable(name.c_str(), config_.liveViewMaxEdge == edge))
+                        config_.liveViewMaxEdge = edge;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::EndTable();
+        }
+        if (!asi) {
+            ImGui::BeginDisabled(active(s));
+            ImGui::Checkbox("Turbo Live Stream", &config_.turboLiveStream);
+            ImGui::EndDisabled();
+            help(tr("Massima frequenza disponibile. Qualita, peaking e istogrammi invariati; maggiore uso di rete e CPU."));
+        }
+        ImGui::Separator();
+    }
     focusControls(s);
     focusScroll_ = ImGui::GetScrollY();
     ImGui::EndChild();

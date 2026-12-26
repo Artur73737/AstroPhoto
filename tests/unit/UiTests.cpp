@@ -275,6 +275,38 @@ TEST(ImGuiWorkspace, CanonSequenceAndLogRemainVisibleInSeparateAutomaticDocks) {
         EXPECT_FALSE(panel("###Sequence")->Hidden);
     }
 }
+TEST(ImGuiDesktop, ImageTabsFollowClicksAndExternalViewChangesWithoutCameraCommands) {
+    UiContext context(1280, 780);
+    astro::Mailbox mailbox;
+    astro::ui::MainWindow ui(mailbox, {});
+    context.render(ui);
+    auto* image = panel("###LiveView");
+    ASSERT_NE(image, nullptr);
+    auto* tabs = GImGui->TabBars.GetByKey(image->GetID("Image modes"));
+    ASSERT_NE(tabs, nullptr);
+    ASSERT_GE(tabs->Tabs.Size, 3);
+    auto click = [&](int index) {
+        const auto& tab = tabs->Tabs[index];
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(tabs->BarRect.Min.x + tab.Offset + tab.Width * .5f, tabs->BarRect.GetCenter().y);
+        context.render(ui);
+        io.AddMouseButtonEvent(0, true);
+        context.render(ui);
+        io.AddMouseButtonEvent(0, false);
+        context.render(ui);
+    };
+    click(1);
+    EXPECT_TRUE(ui.controlState().viewLive);
+    click(2);
+    EXPECT_TRUE(ui.controlState().viewStack);
+    auto state = ui.controlState();
+    state.viewLive = false;
+    state.viewStack = false;
+    ui.controlState(state);
+    context.render(ui);
+    EXPECT_EQ(tabs->SelectedTabId, tabs->Tabs[0].ID);
+    EXPECT_TRUE(mailbox.take().empty());
+}
 TEST(ImGuiDesktop, FocusControlsStayToTheRightOfThePreview) {
     UiContext context(1600, 900);
     astro::Mailbox mailbox;
@@ -475,7 +507,7 @@ TEST(ImGuiWorkspace, LiveStackIsAModeInsideImageWithoutAnotherDockPanel) {
         EXPECT_EQ(preview->ParentWindow, image);
         EXPECT_EQ(controls->ParentWindow, image);
         if (size.x > 1000)
-            EXPECT_LE(controls->Pos.x + controls->Size.x, preview->Pos.x);
+            EXPECT_LE(preview->Pos.x + preview->Size.x, controls->Pos.x);
         else
             EXPECT_LE(preview->Pos.y + preview->Size.y, controls->Pos.y);
     }

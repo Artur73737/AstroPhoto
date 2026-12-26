@@ -739,7 +739,120 @@ void zwoNorthWorkspace() {
                            w.message.c_str());
     const float unit = ImGui::GetFontSize();
     const bool narrow = ImGui::GetContentRegionAvail().x < unit * 65;
-    ImGui::BeginChild("ZWO and north controls", {narrow ? 0.f : unit * 30, narrow ? unit * 24 : 0.f},
+    const auto room = ImGui::GetContentRegionAvail();
+    const float previewWidth = narrow ? 0.f : room.x - unit * 30 - ImGui::GetStyle().ItemSpacing.x;
+    const float previewHeight = narrow ? std::max(unit * 8, room.y * .55f) : 0.f;
+    ImGui::BeginChild("ASI preview", {previewWidth, previewHeight}, ImGuiChildFlags_Borders);
+    if (w.texture && w.tw > 0) {
+        auto size = ImGui::GetContentRegionAvail();
+        float scale = std::min(size.x / w.tw, size.y / w.th);
+        auto pos = ImGui::GetCursorScreenPos();
+        ImVec2 imageSize{w.tw * scale, w.th * scale};
+        ImGui::Image(static_cast<ImTextureID>(w.texture), imageSize);
+        auto* draw = ImGui::GetWindowDrawList();
+        if (w.demoMode)
+            draw->AddText({pos.x + 8, pos.y + 8}, IM_COL32(255, 200, 70, 255),
+                          "PLANETARIUM INPUT - NOT A PHYSICAL COMPASS VALIDATION");
+        if (!w.solving.valid() && w.loadedFrame) {
+            ImVec2 centre{pos.x + imageSize.x * .5f, pos.y + imageSize.y * .5f};
+            auto mark = [&](const std::optional<north::Pixel>& point, const char* label, ImU32 color) {
+                if (!point) return;
+                const int width = w.solvedWcs ? w.solvedWcs->width : w.loadedFrame->width;
+                const int height = w.solvedWcs ? w.solvedWcs->height : w.loadedFrame->height;
+                double dx = (point->x - (width + 1) * .5) * imageSize.x / width,
+                       dy = -(point->y - (height + 1) * .5) * imageSize.y / height;
+                const bool outside = std::abs(dx) > imageSize.x * .5 || std::abs(dy) > imageSize.y * .5;
+                double k = outside ? std::min({1., imageSize.x * .43 / std::max(.001, std::abs(dx)),
+                                     imageSize.y * .43 / std::max(.001, std::abs(dy))}) : 1.;
+                ImVec2 end{centre.x + float(k * dx), centre.y + float(k * dy)};
+                draw->AddLine(centre, end, color, 2);
+                draw->AddCircleFilled(end, 7, color, 24);
+                draw->AddCircle(end, 9, IM_COL32(0, 0, 0, 255), 24, 2);
+                draw->AddText({end.x + 8, end.y}, color, label);
+                if (k < 1)
+                    draw->AddText({end.x + 8, end.y + ImGui::GetFontSize()}, color, "OUTSIDE FRAME - direction only");
+            };
+            if (w.solvedWcs) {
+                const auto& wc = *w.solvedWcs;
+                const auto sky = north::skyAt(wc, {(wc.width + 1) * .5, (wc.height + 1) * .5});
+                const float length = std::min(imageSize.x, imageSize.y) * .16f;
+                const auto color = IM_COL32(115, 235, 255, 255);
+                auto direction = [&](north::Sky target, const char* label) {
+                    const auto pixel = north::pixelAt(wc, target);
+                    if (!pixel) return;
+                    const float x = float((pixel->x - (wc.width + 1) * .5) * imageSize.x / wc.width);
+                    const float y = float(((wc.height + 1) * .5 - pixel->y) * imageSize.y / wc.height);
+                    const float norm = std::hypot(x, y);
+                    if (norm < .001f) return;
+                    const ImVec2 end{centre.x + length * x / norm, centre.y + length * y / norm};
+                    draw->AddLine(centre, end, color, 2);
+                    draw->AddText({end.x + 4, end.y + 4}, color, label);
+                };
+                draw->AddCircle(centre, 8, color, 24, 2);
+                direction({sky.ra, std::min(89.99999, sky.dec + .001)}, "N (celestial)");
+                direction({sky.ra + .001, sky.dec}, "E");
+                char line[128];
+                std::snprintf(line, sizeof(line), "PLATE SOLVED   RA %.5f deg   Dec %+.5f deg", sky.ra, sky.dec);
+                const auto textSize = ImGui::CalcTextSize(line);
+                draw->AddRectFilled({pos.x + 6, pos.y + 6}, {pos.x + textSize.x + 22, pos.y + textSize.y + 18},
+                                    IM_COL32(0, 0, 0, 220), 4);
+                draw->AddText({pos.x + 14, pos.y + 12}, color, line);
+                const auto starColor = IM_COL32(255, 222, 130, 255);
+                using LabelBounds = std::array<float, 4>;
+                std::vector<LabelBounds> occupied{{pos.x + 6, pos.y + 6, pos.x + textSize.x + 22,
+                                                   pos.y + textSize.y + 18}};
+                draw->PushClipRect(pos, {pos.x + imageSize.x, pos.y + imageSize.y}, true);
+                for (const auto& star : w.namedStars) {
+                    const ImVec2 point{pos.x + float((star.position.x - .5) / wc.width) * imageSize.x,
+                                       pos.y + float((wc.height + .5 - star.position.y) / wc.height) * imageSize.y};
+                    const auto* name = star.name.data();
+                    const auto* end = name + star.name.size();
+                    const auto labelSize = ImGui::CalcTextSize(name, end);
+                    const float x = point.x + 8 + labelSize.x <= pos.x + imageSize.x
+                                        ? point.x + 8 : point.x - 8 - labelSize.x;
+                    const float y = std::clamp(point.y - labelSize.y * .5f, pos.y,
+                                               pos.y + std::max(0.f, imageSize.y - labelSize.y));
+                    const LabelBounds bounds{x - 2, y - 1, x + labelSize.x + 2, y + labelSize.y + 1};
+                    if (bounds[0] < pos.x || bounds[2] > pos.x + imageSize.x ||
+                        std::any_of(occupied.begin(), occupied.end(), [&](const LabelBounds& other) {
+                            return bounds[0] < other[2] && bounds[2] > other[0] &&
+                                   bounds[1] < other[3] && bounds[3] > other[1];
+                        })) continue;
+                    occupied.push_back(bounds);
+                    draw->AddCircle(point, 4, starColor, 16, 1.5f);
+                    draw->AddRectFilled({bounds[0], bounds[1]}, {bounds[2], bounds[3]}, IM_COL32(0, 0, 0, 190), 2);
+                    draw->AddText({x, y}, starColor, name, end);
+                }
+                draw->PopClipRect();
+            } else if (w.solveAttempted && !busy && !w.message.empty()) {
+                const char* text = "PLATE SOLVE FAILED";
+                const auto bounds = ImGui::CalcTextSize(text);
+                draw->AddRectFilled({pos.x + 6, pos.y + 6}, {pos.x + bounds.x + 22, pos.y + bounds.y + 18},
+                                    IM_COL32(0, 0, 0, 220), 4);
+                draw->AddText({pos.x + 14, pos.y + 12}, IM_COL32(255, 170, 90, 255), text);
+            } else if (w.solvedPole) {
+                draw->AddCircle(centre, 5, IM_COL32(255, 255, 255, 255), 16, 1);
+                draw->AddText({centre.x + 8, centre.y + 12}, IM_COL32(255, 255, 255, 255), "IMAGE CENTER");
+            }
+            if (w.result) mark(w.result->northHorizon, "TRUE NORTH HORIZON", IM_COL32(255, 80, 80, 255));
+            mark(w.solvedPole, "CELESTIAL AXIS / POLE", IM_COL32(225, 40, 255, 255));
+            if (w.result && w.result->centre.altitude < 89 && w.latitude > 0) {
+                const auto& delta = w.result->correction;
+                const bool uncertain = w.result->uncertaintyDegrees > north::PoleCorrection::tolerance ||
+                                       w.result->centre.altitude < 10;
+                drawPoleGuidance(*draw, pos, imageSize, delta, w.guided ? "Mount" : "Camera", uncertain);
+            } else if (!w.result && w.solvedWcs && w.solvedPole) {
+                const auto offset = north::imagePoleOffset(*w.solvedWcs, *w.solvedPole);
+                drawPoleGuidance(*draw, pos, imageSize, offset, "Image", false);
+            }
+        }
+        ImGui::TextDisabled(
+            "Display preview. Purple: celestial axis. White: image centre. Original files remain unchanged.");
+    } else
+        ImGui::TextWrapped("Capture or load a photograph to preview it here.");
+    ImGui::EndChild();
+    if (!narrow) ImGui::SameLine();
+    ImGui::BeginChild("ZWO and north controls", {narrow ? 0.f : unit * 30, narrow ? std::max(unit * 6, ImGui::GetContentRegionAvail().y) : 0.f},
                       ImGuiChildFlags_Borders);
     ImGui::PushItemWidth(unit * 12);
     ImGui::SeparatorText("Plate solve");
@@ -943,116 +1056,6 @@ void zwoNorthWorkspace() {
         ImGui::EndPopup();
     }
     ImGui::PopItemWidth();
-    ImGui::EndChild();
-    if (!narrow) ImGui::SameLine();
-    ImGui::BeginChild("ASI preview", {0, 0}, ImGuiChildFlags_Borders);
-    if (w.texture && w.tw > 0) {
-        auto size = ImGui::GetContentRegionAvail();
-        float scale = std::min(size.x / w.tw, size.y / w.th);
-        auto pos = ImGui::GetCursorScreenPos();
-        ImVec2 imageSize{w.tw * scale, w.th * scale};
-        ImGui::Image(static_cast<ImTextureID>(w.texture), imageSize);
-        auto* draw = ImGui::GetWindowDrawList();
-        if (w.demoMode)
-            draw->AddText({pos.x + 8, pos.y + 8}, IM_COL32(255, 200, 70, 255),
-                          "PLANETARIUM INPUT - NOT A PHYSICAL COMPASS VALIDATION");
-        if (!w.solving.valid() && w.loadedFrame) {
-            ImVec2 centre{pos.x + imageSize.x * .5f, pos.y + imageSize.y * .5f};
-            auto mark = [&](const std::optional<north::Pixel>& point, const char* label, ImU32 color) {
-                if (!point) return;
-                const int width = w.solvedWcs ? w.solvedWcs->width : w.loadedFrame->width;
-                const int height = w.solvedWcs ? w.solvedWcs->height : w.loadedFrame->height;
-                double dx = (point->x - (width + 1) * .5) * imageSize.x / width,
-                       dy = -(point->y - (height + 1) * .5) * imageSize.y / height;
-                const bool outside = std::abs(dx) > imageSize.x * .5 || std::abs(dy) > imageSize.y * .5;
-                double k = outside ? std::min({1., imageSize.x * .43 / std::max(.001, std::abs(dx)),
-                                     imageSize.y * .43 / std::max(.001, std::abs(dy))}) : 1.;
-                ImVec2 end{centre.x + float(k * dx), centre.y + float(k * dy)};
-                draw->AddLine(centre, end, color, 2);
-                draw->AddCircleFilled(end, 7, color, 24);
-                draw->AddCircle(end, 9, IM_COL32(0, 0, 0, 255), 24, 2);
-                draw->AddText({end.x + 8, end.y}, color, label);
-                if (k < 1)
-                    draw->AddText({end.x + 8, end.y + ImGui::GetFontSize()}, color, "OUTSIDE FRAME - direction only");
-            };
-            if (w.solvedWcs) {
-                const auto& wc = *w.solvedWcs;
-                const auto sky = north::skyAt(wc, {(wc.width + 1) * .5, (wc.height + 1) * .5});
-                const float length = std::min(imageSize.x, imageSize.y) * .16f;
-                const auto color = IM_COL32(115, 235, 255, 255);
-                auto direction = [&](north::Sky target, const char* label) {
-                    const auto pixel = north::pixelAt(wc, target);
-                    if (!pixel) return;
-                    const float x = float((pixel->x - (wc.width + 1) * .5) * imageSize.x / wc.width);
-                    const float y = float(((wc.height + 1) * .5 - pixel->y) * imageSize.y / wc.height);
-                    const float norm = std::hypot(x, y);
-                    if (norm < .001f) return;
-                    const ImVec2 end{centre.x + length * x / norm, centre.y + length * y / norm};
-                    draw->AddLine(centre, end, color, 2);
-                    draw->AddText({end.x + 4, end.y + 4}, color, label);
-                };
-                draw->AddCircle(centre, 8, color, 24, 2);
-                direction({sky.ra, std::min(89.99999, sky.dec + .001)}, "N (celestial)");
-                direction({sky.ra + .001, sky.dec}, "E");
-                char line[128];
-                std::snprintf(line, sizeof(line), "PLATE SOLVED   RA %.5f deg   Dec %+.5f deg", sky.ra, sky.dec);
-                const auto textSize = ImGui::CalcTextSize(line);
-                draw->AddRectFilled({pos.x + 6, pos.y + 6}, {pos.x + textSize.x + 22, pos.y + textSize.y + 18},
-                                    IM_COL32(0, 0, 0, 220), 4);
-                draw->AddText({pos.x + 14, pos.y + 12}, color, line);
-                const auto starColor = IM_COL32(255, 222, 130, 255);
-                using LabelBounds = std::array<float, 4>;
-                std::vector<LabelBounds> occupied{{pos.x + 6, pos.y + 6, pos.x + textSize.x + 22,
-                                                   pos.y + textSize.y + 18}};
-                draw->PushClipRect(pos, {pos.x + imageSize.x, pos.y + imageSize.y}, true);
-                for (const auto& star : w.namedStars) {
-                    const ImVec2 point{pos.x + float((star.position.x - .5) / wc.width) * imageSize.x,
-                                       pos.y + float((wc.height + .5 - star.position.y) / wc.height) * imageSize.y};
-                    const auto* name = star.name.data();
-                    const auto* end = name + star.name.size();
-                    const auto labelSize = ImGui::CalcTextSize(name, end);
-                    const float x = point.x + 8 + labelSize.x <= pos.x + imageSize.x
-                                        ? point.x + 8 : point.x - 8 - labelSize.x;
-                    const float y = std::clamp(point.y - labelSize.y * .5f, pos.y,
-                                               pos.y + std::max(0.f, imageSize.y - labelSize.y));
-                    const LabelBounds bounds{x - 2, y - 1, x + labelSize.x + 2, y + labelSize.y + 1};
-                    if (bounds[0] < pos.x || bounds[2] > pos.x + imageSize.x ||
-                        std::any_of(occupied.begin(), occupied.end(), [&](const LabelBounds& other) {
-                            return bounds[0] < other[2] && bounds[2] > other[0] &&
-                                   bounds[1] < other[3] && bounds[3] > other[1];
-                        })) continue;
-                    occupied.push_back(bounds);
-                    draw->AddCircle(point, 4, starColor, 16, 1.5f);
-                    draw->AddRectFilled({bounds[0], bounds[1]}, {bounds[2], bounds[3]}, IM_COL32(0, 0, 0, 190), 2);
-                    draw->AddText({x, y}, starColor, name, end);
-                }
-                draw->PopClipRect();
-            } else if (w.solveAttempted && !busy && !w.message.empty()) {
-                const char* text = "PLATE SOLVE FAILED";
-                const auto bounds = ImGui::CalcTextSize(text);
-                draw->AddRectFilled({pos.x + 6, pos.y + 6}, {pos.x + bounds.x + 22, pos.y + bounds.y + 18},
-                                    IM_COL32(0, 0, 0, 220), 4);
-                draw->AddText({pos.x + 14, pos.y + 12}, IM_COL32(255, 170, 90, 255), text);
-            } else if (w.solvedPole) {
-                draw->AddCircle(centre, 5, IM_COL32(255, 255, 255, 255), 16, 1);
-                draw->AddText({centre.x + 8, centre.y + 12}, IM_COL32(255, 255, 255, 255), "IMAGE CENTER");
-            }
-            if (w.result) mark(w.result->northHorizon, "TRUE NORTH HORIZON", IM_COL32(255, 80, 80, 255));
-            mark(w.solvedPole, "CELESTIAL AXIS / POLE", IM_COL32(225, 40, 255, 255));
-            if (w.result && w.result->centre.altitude < 89 && w.latitude > 0) {
-                const auto& delta = w.result->correction;
-                const bool uncertain = w.result->uncertaintyDegrees > north::PoleCorrection::tolerance ||
-                                       w.result->centre.altitude < 10;
-                drawPoleGuidance(*draw, pos, imageSize, delta, w.guided ? "Mount" : "Camera", uncertain);
-            } else if (!w.result && w.solvedWcs && w.solvedPole) {
-                const auto offset = north::imagePoleOffset(*w.solvedWcs, *w.solvedPole);
-                drawPoleGuidance(*draw, pos, imageSize, offset, "Image", false);
-            }
-        }
-        ImGui::TextDisabled(
-            "Display preview. Purple: celestial axis. White: image centre. Original files remain unchanged.");
-    } else
-        ImGui::TextWrapped("Capture or load a photograph to preview it here.");
     ImGui::EndChild();
 }
 std::string zwoNorthControl(const std::string& request) {
