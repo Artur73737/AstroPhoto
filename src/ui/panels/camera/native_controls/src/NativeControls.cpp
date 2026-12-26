@@ -159,9 +159,7 @@ void MainWindow::nativeControls(const Snapshot& s) {
                 if (pref.widget != 2) {
                     auto flags = ImGuiSliderFlags_AlwaysClamp |
                                  (pref.logarithmic && low >= 0 ? ImGuiSliderFlags_Logarithmic : 0);
-                    const float autoWidth = ImGui::CalcTextSize("Auto").x + ImGui::GetFrameHeight() +
-                                            ImGui::GetStyle().ItemInnerSpacing.x + ImGui::GetStyle().ItemSpacing.x;
-                    ImGui::SetNextItemWidth(c.autoSupported ? -autoWidth : -1);
+                    ImGui::SetNextItemWidth(c.autoSupported ? -em(5) : -1);
                     if (ImGui::SliderScalar("##slider", ImGuiDataType_S64, &edit.value, &low, &high, "%lld", flags)) {
                         if (pref.step > 1)
                             edit.value = std::clamp(low + ((edit.value - low + pref.step / 2) / pref.step) * pref.step,

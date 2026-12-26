@@ -5,6 +5,7 @@
 #include <astro/core/imaging/model/PreviewAnalysis.hpp>
 #include <astro/ui/telemetry/fps/DisplayedFrameRate.hpp>
 #include <astro/core/remote/model/RemoteState.hpp>
+#include <optional>
 #include <utility>
 #include <astro/ui/widgets/image/ImageViewport.hpp>
 namespace astro::ui {
@@ -30,12 +31,9 @@ struct ControlState {
     float focusScroll{};
     bool autoFocusPoint{}, viewStack{}, viewZwo{};
 };
-enum class Workspace { Capture, Focus, Stack, Sequence, North, Session, Log, Studio };
 class MainWindow {
 public:
     MainWindow(Mailbox&, Config, bool layoutLoaded = false);
-    void openWorkspace(Workspace);
-    Workspace workspace() const { return workspace_; }
     bool& zwoView() { return viewZwo_; }
     void render(const Snapshot&, Preview, float monitorScale, Preview captured = {}, DesktopArea desktop = {},
                 Preview stacked = {});
@@ -52,10 +50,7 @@ public:
     float uiScale() const { return config_.uiScale; }
     bool exitRequested() const { return exitRequested_; }
     FocusTarget focusTarget() const { return focusTarget_; }
-    void resetLayout() {
-        openWorkspace(Workspace::Studio);
-        resetLayout_ = true;
-    }
+    void resetLayout() { resetLayout_ = true; }
     bool automaticLayout() const { return automaticLayout_; }
     void automaticLayout(bool value) {
         if (value && !automaticLayout_) resetLayout_ = true;
@@ -92,15 +87,7 @@ private:
     };
     std::map<int, NativeControlEdit> nativeControlEdits_;
     std::string nativeControlModel_;
-    Workspace workspace_{Workspace::Studio};
-    bool imageOnly_{}, inspectorHidden_{}, selectWorkspace_{true};
-    void navigation(const Snapshot&);
-    void workspaceBody(const Snapshot&, Preview, Preview, Preview);
-    ImageViewport liveImageView_, captureImageView_, stackImageView_;
-    std::string stackDirectory_;
-    int lastProcessed_{};
-    bool hadStackPreview_{};
-    std::vector<float> qualityHistory_;
+    ImageViewport liveImageView_, captureImageView_;
     Config::ZwoCapture zwoCaptureDraft_;
     bool zwoCaptureDirty_{}, selectRoi_{}, roiDragging_{};
     std::uint64_t captureCommand_{};
@@ -157,7 +144,7 @@ private:
     bool focusResizing_{};
     DisplayedFrameRate displayedFps_;
     bool automaticLayout_{true};
-    WorkspaceLayout layoutKind_{WorkspaceLayout::Wide};
+    std::optional<WorkspaceLayout> layoutKind_;
     std::array<unsigned int, 6> panelDocks_{};
     int selectDefaultTabs_{};
     bool previousConnected_{}, previousZwo_{};

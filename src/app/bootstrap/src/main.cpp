@@ -233,7 +233,10 @@ void screenshot(const std::filesystem::path& path, int width, int height, HWND n
 using astro::app::command_line::RunOptions;
 class DpiFonts {
 public:
-    DpiFonts() {
+    explicit DpiFonts(const std::filesystem::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        bytes_ = {std::istreambuf_iterator<char>(file), {}};
+        if (bytes_.empty()) throw std::runtime_error("Font Cousine-Regular.ttf assente");
         current_ = this;
         ImGui::GetPlatformIO().Platform_OnChangedViewport = [](ImGuiViewport* vp) {
             if (current_) current_->select(vp->DpiScale);
@@ -273,8 +276,9 @@ public:
             fonts_ = wanted;
             for (auto& [dpi, entry] : fonts_) {
                 ImFontConfig font;
-                font.SizePixels = std::max(9.f, std::floor(13 * scale_ * dpi / 96.f));
-                entry = io.Fonts->AddFontDefault(&font);
+                font.FontDataOwnedByAtlas = false;
+                entry = io.Fonts->AddFontFromMemoryTTF(bytes_.data(), static_cast<int>(bytes_.size()),
+                                                       std::max(9.f, std::floor(13 * scale_ * dpi / 96.f)), &font);
                 if (!entry) throw std::runtime_error("Creazione font DPI fallita");
             }
             if (!io.Fonts->Build() || !ImGui_ImplOpenGL3_CreateFontsTexture())
@@ -298,11 +302,12 @@ private:
         ImGui::SetCurrentFont(entry->second);
     }
     inline static DpiFonts* current_{};
+    std::vector<char> bytes_;
     std::map<int, ImFont*> fonts_;
     float scale_{}, override_{};
     bool light_{}, night_{};
 };
-void saveLayout(const std::filesystem::path& path, bool automatic, astro::ui::Workspace workspace) {
+void saveLayout(const std::filesystem::path& path, bool automatic) {
     std::size_t size{};
     const char* settings = ImGui::SaveIniSettingsToMemory(&size);
     auto temporary = path;
@@ -310,7 +315,6 @@ void saveLayout(const std::filesystem::path& path, bool automatic, astro::ui::Wo
     {
         std::ofstream out(temporary, std::ios::binary);
         out << "; astrophoto-auto-layout=" << (automatic ? 1 : 0) << "\n";
-        out << "; astrophoto-workspace=" << int(workspace) << "\n";
         out.write(settings, static_cast<std::streamsize>(size));
         out.flush();
         if (!out) throw std::runtime_error("Salvataggio layout ImGui fallito");
@@ -405,7 +409,7 @@ int run(const RunOptions& options) {
     imguiGuard.renderer = ImGui_ImplOpenGL3_Init("#version 130");
     if (!imguiGuard.renderer) throw std::runtime_error("Inizializzazione rendering ImGui fallita");
 
-    DpiFonts fonts;
+    DpiFonts fonts(folder / "Cousine-Regular.ttf");
     astro::NightDisplay nightDisplay;
     Texture texture, capturedTexture, stackTexture;
     auto stacking = astro::stacking::makeStackProcessor();
@@ -423,20 +427,12 @@ int run(const RunOptions& options) {
     if (!options.smoke) updateChecker = std::make_unique<astro::update::Checker>(astro::ApplicationVersion);
     const auto updateCheckDue = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     bool updateCheckScheduled = false, manualUpdateCheck = false, manualUpdatePending = false;
-    ui.automaticLayout(layout.find("; astrophoto-auto-layout=0") == std::string::npos);
-    using astro::ui::Workspace;
-    if (options.smokeStack)
-        ui.openWorkspace(Workspace::Stack);
-    else if (!options.smoke || !options.previewFile.empty()) {
-        auto page = ui.automaticLayout() ? Workspace::Capture : Workspace::Studio;
-        constexpr std::string_view key = "; astrophoto-workspace=";
-        const auto pos = layout.find(key);
-        if (pos != std::string::npos && pos + key.size() < layout.size()) {
-            const int index = layout[pos + key.size()] - '0';
-            if (index >= 0 && index <= int(Workspace::Studio)) page = Workspace(index);
-        }
-        ui.openWorkspace(page);
+    if (options.smokeStack) {
+        auto view = ui.controlState();
+        view.viewStack = true;
+        ui.controlState(view);
     }
+    ui.automaticLayout(layout.find("; astrophoto-auto-layout=0") == std::string::npos);
     astro::ControlApi controlApi(mailbox, ui);
     if (options.northDemo)
         controlApi.call(
@@ -802,33 +798,19 @@ int run(const RunOptions& options) {
             const char* names[]{"###Connection", "###Camera", "###LiveView", "###Sequence", "###Output", "###Log"};
             int docked = 0, visible = 0;
             std::vector<ImRect> bounds;
-            if (ui.workspace() != Workspace::Studio) {
-                for (auto* child : GImGui->Windows) {
-                    if (!child->Active || child->Hidden || !child->ParentWindow ||
-                        child->ParentWindow != ImGui::FindWindowByName("###Toolbar"))
-                        continue;
-                    if (!work.Contains(child->Rect())) throw std::runtime_error("Workspace outside container");
-                    for (const auto& other : bounds)
-                        if (child->Rect().Overlaps(other)) throw std::runtime_error("Overlapping workspace panes");
-                    bounds.push_back(child->Rect());
-                    ++visible;
-                }
-                if (!visible) throw std::runtime_error("Workspace missing");
-            } else
-                for (const auto* name : names) {
-                    const auto* panel = ImGui::FindWindowByName(name);
-                    if (!panel || !panel->DockId) throw std::runtime_error("Panel missing from the workspace");
-                    ++docked;
-                    if (panel->Hidden) continue;
-                    ++visible;
-                    if (!work.Contains(panel->Rect())) throw std::runtime_error("Panel outside container");
-                    for (const auto& other : bounds)
-                        if (panel->Rect().Overlaps(other))
-                            throw std::runtime_error("Overlapping visible workspace panels");
-                    bounds.push_back(panel->Rect());
-                    report << name << " dock=" << panel->DockId << " pos=" << panel->Pos.x << "," << panel->Pos.y
-                           << " size=" << panel->Size.x << "," << panel->Size.y << "\n";
-                }
+            for (const auto* name : names) {
+                const auto* panel = ImGui::FindWindowByName(name);
+                if (!panel || !panel->DockId) throw std::runtime_error("Panel missing from the workspace");
+                ++docked;
+                if (panel->Hidden) continue;
+                ++visible;
+                if (!work.Contains(panel->Rect())) throw std::runtime_error("Panel outside container");
+                for (const auto& other : bounds)
+                    if (panel->Rect().Overlaps(other)) throw std::runtime_error("Overlapping visible workspace panels");
+                bounds.push_back(panel->Rect());
+                report << name << " dock=" << panel->DockId << " pos=" << panel->Pos.x << "," << panel->Pos.y
+                       << " size=" << panel->Size.x << "," << panel->Size.y << "\n";
+            }
             if (ImGui::GetPlatformIO().Viewports.Size != 1)
                 throw std::runtime_error("Unexpected detached native viewport");
             const auto hwnd = glfwGetWin32Window(window);
@@ -848,7 +830,7 @@ int run(const RunOptions& options) {
         glfwMakeContextCurrent(window);
         if (!options.smoke && (ImGui::GetIO().WantSaveIniSettings || savedAutomatic != ui.automaticLayout())) {
             try {
-                saveLayout(layoutPath, ui.automaticLayout(), ui.workspace());
+                saveLayout(layoutPath, ui.automaticLayout());
                 savedAutomatic = ui.automaticLayout();
             } catch (const std::exception& e) {
                 frameError = e.what();
@@ -860,7 +842,7 @@ int run(const RunOptions& options) {
             0.01 - std::chrono::duration<double>(std::chrono::steady_clock::now() - uiFrameStarted).count();
         if (idle > 0) glfwWaitEventsTimeout(idle);
     }
-    if (!options.smoke) saveLayout(layoutPath, ui.automaticLayout(), ui.workspace());
+    if (!options.smoke) saveLayout(layoutPath, ui.automaticLayout());
     return 0;
 }
 }  // namespace
