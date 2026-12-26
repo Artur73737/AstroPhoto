@@ -4,7 +4,7 @@ brand:
   logoAlt: AstroPhoto home
 meta:
   title: AstroPhoto — Canon and ZWO camera control
-  description: Canon EOS and experimental ZWO ASI astrophotography on Windows with a Kotlin Android remote. Download the MSI and APK, pair by QR and control your session.
+  description: Canon EOS and experimental ZWO ASI astrophotography on Windows with a Kotlin Android remote. Download the MSI and APK, connect over LAN or by QR and control your session.
   locale: en
 ruler:
   enabled: true

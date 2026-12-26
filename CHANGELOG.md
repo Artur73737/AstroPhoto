@@ -8,6 +8,16 @@ bundled under one GitHub release tag.
 
 ## [Unreleased]
 
+## [0.10.12] - 2026-12-26
+
+- Android Remote 0.4.11 discovers the PC on the local network by default.
+  Verify the phone fingerprint once on Windows, then reconnect without a code.
+  QR pairing remains available when the network blocks broadcast.
+- Windows can forget approved LAN phones in Settings → Android / WebSocket.
+- Group connection and camera controls on the left. Switch between the current
+  image, Live View, live stacking and plate solving with tabs above the preview.
+  Sequence tools sit below the image, with file and log tabs alongside.
+
 ## [0.10.11] - 2026-12-26
 
 - Recover more live stack frames with drift voting, robust registration and

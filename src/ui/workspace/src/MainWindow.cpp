@@ -355,7 +355,17 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
                         ImGui::PopID();
                     }
                     if (remote_.running) {
-                        pairingQr(remote_);
+                        const bool en = config_.language == "en";
+                        ImGui::TextUnformatted(remote_.lanDiscovery
+                            ? (en ? "Automatic LAN discovery (UDP 47655)" : "Ricerca LAN automatica (UDP 47655)")
+                            : (en ? "LAN discovery unavailable. Use QR." : "Ricerca LAN non disponibile. Usa il QR."));
+                        if (remote_.lanTrusted && ImGui::Button(config_.language == "en" ? "Forget LAN phones" : "Dimentica telefoni LAN"))
+                            remoteAction_ = 6;
+                        if (ImGui::Button(en ? "Show pairing QR" : "Mostra QR di abbinamento")) {
+                            showLanRequest_ = false;
+                            openPairing_ = true;
+                            ImGui::CloseCurrentPopup();
+                        }
                         ImGui::Checkbox(tr("Mostra chiave di abbinamento"), &showRemoteKey_);
                         if (showRemoteKey_) ImGui::TextUnformatted(remote_.token.c_str());
                         if (ImGui::Button(tr("Copia chiave"))) ImGui::SetClipboardText(remote_.token.c_str());
@@ -452,12 +462,26 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
     }
     ImGui::SetNextWindowSize({420, 0}, ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal("Android pairing###RemotePairing", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (!remote_.peers.empty()) ImGui::CloseCurrentPopup();
-        ImGui::TextWrapped("%s", tr("Scansiona il QR con AstroPhoto Remote"));
-        pairingQr(remote_);
-        if (!remote_.peers.empty())
-            ImGui::Text("%s: %s", tr("Dispositivo collegato"), remote_.peers.back().name.c_str());
-        if (ImGui::Button(tr("Chiudi"))) ImGui::CloseCurrentPopup();
+        const auto& request = remote_.lanRequest;
+        const bool en = config_.language == "en";
+        if (request.id.empty()) {
+            if (showLanRequest_ || !remote_.running) ImGui::CloseCurrentPopup();
+            pairingQr(remote_);
+            if (ImGui::Button(tr("Chiudi"))) ImGui::CloseCurrentPopup();
+        } else {
+            ImGui::TextWrapped("%s", en ? "Allow this phone to control the camera and access photos?"
+                                        : "Autorizzare il telefono a controllare la camera e accedere alle foto?");
+            ImGui::TextWrapped("%s  (%s)", request.name.c_str(), request.address.c_str());
+            ImGui::TextWrapped("%s", en ? "Check that the fingerprint matches your phone."
+                                        : "Verifica che l'impronta corrisponda a quella sul telefono.");
+            if (ImGui::Button(en ? "Allow and remember" : "Consenti e ricorda")) remoteAction_ = 4;
+            ImGui::SameLine();
+            if (ImGui::Button(en ? "Deny" : "Rifiuta")) remoteAction_ = 5;
+            if (remoteAction_ == 4 || remoteAction_ == 5) {
+                lanDecision = request.id;
+                ImGui::CloseCurrentPopup();
+            }
+        }
         ImGui::EndPopup();
     }
     if (openUpdatePopup_) {

@@ -91,8 +91,8 @@ import java.util.Locale
                 } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(24.dp)) {
                     Icon(Icons.Outlined.NightsStay, null, tint = AstroCyan, modifier = Modifier.size(42.dp))
                     Text(if (!state.authenticated) "Your camera, from indoors." else if (!connected) "Connect the camera on your PC" else if (state.isZwo) "Waiting for the sensor frame" else if (captureView) "Your next photo will appear here" else "Live View is stopped", style = MaterialTheme.typography.titleMedium)
-                    Text(if (!state.authenticated) "Pair with AstroPhoto on the same local network." else "Photos are stored on your PC.", style = MaterialTheme.typography.bodySmall)
-                    if(!state.authenticated || !connected || !state.isZwo) FilledTonalButton(onClick = { if (!state.authenticated) onPair() else if (!connected) repository.command("camera_connection", buildJsonObject { put("action", "connect") }) else repository.command("live_view", buildJsonObject { put("enabled", true) }) }) { Text(if (!state.authenticated) "Pair with PC" else if (!connected) "Connect camera" else "Start Live View") }
+                    Text(if (!state.authenticated) state.status else "Photos are stored on your PC.", style = MaterialTheme.typography.bodySmall)
+                    if(!state.authenticated || !connected || !state.isZwo) FilledTonalButton(onClick = { if (!state.authenticated) onPair() else if (!connected) repository.command("camera_connection", buildJsonObject { put("action", "connect") }) else repository.command("live_view", buildJsonObject { put("enabled", true) }) }) { Text(if (!state.authenticated) "LAN / QR" else if (!connected) "Connect camera" else "Start Live View") }
                 }
                 val sourceLabel = when {
                     captureView -> "CAPTURE · PC"

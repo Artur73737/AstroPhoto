@@ -66,28 +66,32 @@ images, pairing keys or connection addresses.
 
 ## Pairing
 
-1. Start the Windows application. Open **Settings → Android / WebSocket**.
-2. Choose the listening port and press **Start WS server**. The server is off by
-   default. A pairing dialog displays a QR for an active local IPv4 interface.
-3. On Android, open **Connection → Scan PC pairing QR**. Allow the phone camera
-   permission for QR scanning. The device name defaults to the Android device
-   name, with the OS model as a fallback; it is editable before pairing.
-4. Scan the QR. It is valid for **120 seconds and one successful pairing**.
-   The PC shows the authenticated device name and address in server settings/logs.
-5. The PC pairing dialog closes automatically after authentication. Live View starts when a connected, idle Canon becomes available.
+1. On the PC, open **Settings → Android / WebSocket** and start the WS server.
+   It remains off until started. Use a trusted private network.
+2. **LAN (default)**. Launch the Android app or tap **LAN / QR → Find PC on LAN**.
+   The phone broadcasts an IPv4 probe to UDP 47655. The PC replies directly with
+   the same random probe ID, its name and configured TCP port. Android uses the
+   reply source address. If several PCs respond, select one in the connection sheet.
+3. For the first LAN connection, compare the phone fingerprint with the one in
+   the Windows prompt and choose **Allow and remember** within 60 seconds.
+   Decline unexpected requests. Only approve on a network you trust. LAN discovery
+   does not verify the PC's identity. Use QR when you need to identify the host.
+   The PC remembers approved public keys in lan-phones.json. **Forget LAN phones**
+   clears that list and restarts the server, disconnecting existing sessions.
+4. **QR**. If broadcast is blocked, select **Show pairing QR** on the PC and
+   **LAN / QR → Scan PC pairing QR** on Android. Select a reachable IPv4 interface.
+   QR codes expire after 120 seconds or one use. **New QR** restarts the server.
+   QR pairing alone does not grant future automatic LAN access.
 
-Both devices must have a route to the selected local address. Select the correct
-interface when the PC has Wi-Fi, Ethernet, USB tethering or virtual adapters.
-After changing networks, generate a new QR; reconnecting never replays commands.
-**New QR** restarts the server and disconnects the existing controller. Closing
-the Android app or disconnecting the phone does not stop a running PC sequence.
+A new connection does not replay camera commands. Disconnecting the phone does
+not stop a running PC sequence. Live View starts when an idle Canon is connected.
 
 If Windows Firewall prompts, allow the application on the trusted network used
 for the session. The application does not disable the firewall or create broad
 inbound exceptions. Do not publish or forward the port to the internet.
 
 The optional Windows command line `--live-view --remote-server=47654` connects
-the Canon, starts Live View and opens pairing. The port is configurable; it is
+the Canon, starts Live View and enables LAN discovery. The port is configurable; it is
 not an assumption about a user's device or network. Remote settings store only
 the port in `remote.json`, never the pairing key.
 
@@ -178,11 +182,13 @@ Stopping/restarting the server does not block the ImGui render loop waiting for
 network workers. Shutdown closes pending control requests before joining workers.
 
 Pairing uses a randomly generated 256-bit secret and a fresh 256-bit challenge.
-The client sends HMAC-SHA256 of `auth\n<nonce>\n<device-name>`. The secret is not
-sent over WebSocket. Subsequent text and binary responses share monotonically
+The client sends HMAC-SHA256 of `auth\n<nonce>\n<device-name>`. The QR secret stays off the network. For LAN the PC generates a
+separate random secret per socket and sends it encrypted for the approved phone
+using RSA-OAEP with SHA-256 and MGF1-SHA256. Android protects its persistent
+RSA identity at rest with an AES-GCM key held in Android Keystore. Subsequent text and binary responses share monotonically
 increasing sequence numbers. Direction-specific HMAC signatures prevent replay,
 payload tampering and response reflection across sessions. Authentication must
-complete within five seconds of the socket opening.
+complete within eight seconds of the challenge. A pending LAN approval has a separate 60-second timeout.
 
 This version keeps the authenticated `ws://` transport and encrypts every
 payload with AES-256-GCM. Payload encryption and signing protect photos and

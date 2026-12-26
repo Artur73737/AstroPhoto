@@ -25,6 +25,8 @@ import kotlinx.serialization.json.*
     val context = LocalContext.current
     var device by remember { mutableStateOf(Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL) }
     var error by remember { mutableStateOf<String?>(null) }
+    val busy by repository.lanBusy.collectAsState()
+    val hosts by repository.lanHosts.collectAsState()
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let { raw ->
             try { val code = PairingCode.parse(raw); error = null; repository.connect(code.address, code.key, device) }
@@ -34,13 +36,39 @@ import kotlinx.serialization.json.*
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Pair with your PC", style = MaterialTheme.typography.headlineSmall)
-            Text("Open AstroPhoto → Settings → Android / WebSocket → Start WS server. Scan the QR displayed on the PC.")
-            OutlinedTextField(device, { device = it }, label = { Text("This device's name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Button(onClick = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the AstroPhoto QR on your PC").setBeepEnabled(false).setOrientationLocked(false).setBarcodeImageEnabled(false)) }, enabled = !state.authenticated && device.isNotBlank(), modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Icon(Icons.Outlined.QrCodeScanner, null); Spacer(Modifier.width(12.dp)); Text("Scan PC pairing QR")
+            if (!state.authenticated) {
+                Text("Start the WebSocket server in AstroPhoto on your PC. Use the same private Wi-Fi network.")
+                OutlinedTextField(device, { device = it }, label = { Text("This device's name") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+                Button(onClick = {
+                    error = null
+                    if (busy) repository.disconnect() else repository.searchLan(context, device)
+                }, enabled = busy || device.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(if (busy) "Cancel LAN connection" else "Find PC on LAN")
+                }
+                hosts.forEach { host ->
+                    OutlinedButton(onClick = { repository.searchLan(context, device, host) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(host.name + " · " + host.address.removePrefix("ws://").substringBefore('/'))
+                    }
+                }
+                Text("First connection only: verify the fingerprint and approve this phone on the PC.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = {
+                    repository.disconnect()
+                    scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        .setPrompt("Scan the AstroPhoto QR on your PC").setBeepEnabled(false)
+                        .setOrientationLocked(false).setBarcodeImageEnabled(false))
+                }, enabled = device.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.QrCodeScanner, null)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Scan PC pairing QR")
+                }
+                Text("QR codes expire after two minutes and work once.", style = MaterialTheme.typography.bodySmall)
             }
-            Text("The QR expires after two minutes and can be used once. Regenerate it on the PC to pair again. No photo or pairing key is saved on this phone.", style = MaterialTheme.typography.bodySmall)
-            Text("Use a trusted private Wi-Fi network. Session traffic and previews are authenticated and encrypted.", style = MaterialTheme.typography.bodySmall)
             Text(state.status + if (state.serverName.isNotEmpty()) " · ${state.serverName}" else "", color = AstroCyan)
             (error ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.authenticated) {

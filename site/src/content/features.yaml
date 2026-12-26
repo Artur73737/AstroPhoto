@@ -36,14 +36,14 @@ items:
     title: Your session, on your PC.
     description: Save captures by date and session, with an optional camera-card
       copy. RAW live stacking keeps original CR2 or RAW16 FITS frames, a linear RGB FITS result
-      and a JSON report. Review the accumulated image on Windows or Android.
+      and a JSON report. Reveal faint detail with a preview-only stretch on Windows or Android.
   - id: desktop
     index: "05"
     category: Native workspace
-    title: Arrange it your way.
-    description: Arrange dockable panels inside one responsive Windows workspace.
-      Choose Dark, Light or red Night mode and adjust interface scaling.
-      Windows supports English and Italian; the Android controller uses English.
+    title: Switch views above the image.
+    description: Move between the current capture, Live View, live stacking and
+      plate solving. Camera settings stay on the left. Focus or stacking tools
+      sit beside the preview, with sequences, files and the log below.
   - id: connection
     index: "06"
     category: Camera connection
@@ -57,6 +57,6 @@ items:
     category: Experimental astrometry
     title: Solve the field. Locate the axis.
     description: True North runs fresh ASTAP source extraction and C++ Gaia matching,
-      measures the field of view and marks the celestial axis in purple. A geographic
+      marks the celestial axis and shows signed horizontal and vertical corrections. A geographic
       bearing also requires verified site, exposure time and a physically level,
       rigid camera. Image solving cannot certify that physical setup.

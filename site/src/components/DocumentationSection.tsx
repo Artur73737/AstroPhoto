@@ -8,7 +8,7 @@ const guides = [
     title: "Connect the camera",
     label: "01 / Windows",
     paragraphs: [
-      "Connect the Canon by USB, switch it on and close EOS Utility or other camera-control applications. Open AstroPhoto and connect from the Camera menu. The EOS 1100D is the physically tested model; other bodies require their own camera module and validation.",
+      "Connect the Canon by USB, switch it on and close EOS Utility or other camera-control applications. Open Connection at the top of the Camera panel and select Connect. The EOS 1100D is the physically tested model; other bodies require their own camera module and validation.",
       "Set exposure mode, ISO, shutter, aperture and image quality in the camera panel. The available values come from the connected camera. Choose an output directory and a session name before taking your first shot. Select PC only if you do not want a second copy on the camera card.",
     ],
     path: "README.md#using-the-application", link: "Camera setup and capture",
@@ -17,8 +17,9 @@ const guides = [
     title: "Pair your Android phone",
     label: "02 / Local network",
     paragraphs: [
-      "Keep the Windows app running and put both devices on the same reachable local network. On Windows, open Settings → Android / WebSocket and start the server. Select the correct network interface if the PC has more than one. On the phone, open Connection → Scan PC pairing QR.",
-      "The QR expires after 120 seconds and accepts one pairing. The PC dialog closes after authentication. The foreground service keeps the connection while you switch apps; removing the task or killing the app ends it. Photos stay on the PC. Traffic is authenticated and encrypted with AES-256-GCM; use a trusted local network and keep both apps updated.",
+      "Connect both devices to the same trusted local network. On Windows, open Settings → Android / WebSocket and start the server. Open AstroPhoto Remote. If several PCs respond, select yours under LAN / QR.",
+      "For the first connection, compare the fingerprint on both screens and choose Allow and remember on the PC. The phone reconnects without a code next time. Forget LAN phones clears saved approvals and disconnects active sessions.",
+      "If Wi-Fi blocks broadcast, choose Show pairing QR on Windows and select the address your phone can reach. Tap LAN / QR → Scan PC pairing QR on Android. Each QR works once and expires after two minutes.",
     ],
     path: "docs/ANDROID_REMOTE.md", link: "Pairing, controls and connection lifecycle",
   },
@@ -63,7 +64,7 @@ const guides = [
     label: "07 / Maintenance",
     paragraphs: [
       "Windows and Android have separate version numbers. Use the version shown on each download, not the shared GitHub release tag. Windows installs AstroController.exe with runtime dependencies, offline star catalogs and mandatory licenses; project documentation and demo photos stay on GitHub. Install the signed release APK over a previous release signed with the same key. A debug build uses a different key and must be removed first if Android refuses the update.",
-      "If pairing fails, check the selected PC address, QR expiry and Windows Firewall access on your trusted network. If the camera disconnects, inspect the camera log and USB connection before restarting a capture. Recovery does not replay shutter commands or automatically resume an interrupted sequence.",
+      "If discovery fails, check that the server is running and that your trusted network allows UDP 47655 and the configured WebSocket port. Try QR if the router isolates broadcast traffic. If the camera disconnects, inspect the camera log and USB connection before restarting a capture. Recovery does not replay shutter commands or automatically resume an interrupted sequence.",
     ],
     path: "docs/USER_GUIDE.md#troubleshooting", link: "Troubleshooting and version checks",
   },

@@ -14,6 +14,8 @@ public:
     void start(int port);
     void stop();
     void rotateSecret();
+    void answerLan(const std::string& id, bool allow);
+    void forgetLan();
     RemoteStatus status() const;
 
 private:

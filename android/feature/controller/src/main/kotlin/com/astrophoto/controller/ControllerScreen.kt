@@ -243,7 +243,7 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
 }
 
 private fun cameraReadout(state: RemoteState): String {
-    if (!state.authenticated) return "Pair with your Windows PC"
+    if (!state.authenticated) return state.status
     if (!state.snapshot.flag("connected")) return state.status
     return if (state.isZwo) state.snapshot.array("device_controls").map { it.jsonObject }.filter { it.text("id") in listOf("0", "1") }.joinToString(" · ") { control ->
         val value = control.text("value").toDoubleOrNull() ?: 0.0

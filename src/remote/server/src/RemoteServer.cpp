@@ -12,7 +12,9 @@
 #include <astro/mcp/protocol/McpProtocol.hpp>
 #include <ixwebsocket/IXWebSocketServer.h>
 #include <ixwebsocket/IXNetSystem.h>
+#include <astro/remote/server/LanDiscovery.hpp>
 #include <mutex>
+#include <set>
 #include <condition_variable>
 #include <optional>
 #include <thread>
@@ -31,6 +33,10 @@ struct Server::Impl {
         Clock::time_point opened{Clock::now()}, window{opened};
         std::atomic<bool> authenticated{};
         int requests{};
+        enum class Lan { None, Pending, Allow, Deny, Challenge };
+        Lan lan{};
+        std::string modulus;
+        bool remember{};
         std::string id, address;
         struct ImageRequest {
             Json id, args;
@@ -55,6 +61,14 @@ struct Server::Impl {
     std::thread worker;
     Clock::time_point pairingDeadline{};
     bool pairingUsed{};
+    std::set<std::string> trusted;
+    std::filesystem::path trustFile() const { return settings.parent_path() / "lan-phones.json"; }
+    void saveTrust() {
+        state.lanTrusted = !trusted.empty();
+        std::ofstream file(trustFile());
+        file << Json(trusted).dump();
+        if (!file.flush()) state.error = "Unable to save trusted LAN phones";
+    }
     Impl(ControlQueue& queue, const Mailbox& source, std::filesystem::path file)
         : control(queue), mailbox(source), settings(std::move(file)) {
         wchar_t name[256]{};
@@ -71,6 +85,11 @@ struct Server::Impl {
             if (p >= 1024 && p <= 65535) state.port = p;
         } catch (...) {
         }
+        try {
+            std::ifstream saved(trustFile());
+            if (saved) trusted = Json::parse(saved).get<std::set<std::string>>();
+            state.lanTrusted = !trusted.empty();
+        } catch (...) { state.error = "Cannot read trusted LAN phones"; }
         worker = std::thread([this] { run(); });
     }
     ~Impl() {
@@ -237,6 +256,7 @@ struct Server::Impl {
         if (msg->type == ix::WebSocketMessageType::Close || msg->type == ix::WebSocketMessageType::Error) {
             {
                 std::lock_guard lock(mutex);
+                if (state.lanRequest.id == client->id) state.lanRequest = {};
                 clients.erase(&socket);
                 std::erase_if(state.peers, [&](const auto& peer) { return peer.id == client->id; });
             }
@@ -256,13 +276,42 @@ struct Server::Impl {
             if (!client->authenticated) {
                 {
                     std::lock_guard lock(mutex);
-                    if (pairingUsed || Clock::now() > pairingDeadline)
+                    using Lan = Client::Lan;
+                    if (wire.value("type", "") == "lan_pair" && client->lan == Lan::None) {
+                        in_addr addr{};
+                        auto name = wire.at("device_name").get<std::string>();
+                        if (msg->str.size() > 1024 || inet_pton(AF_INET, client->address.c_str(), &addr) != 1 ||
+                            !lanAddress(addr) || name.empty() || name.size() > 96 ||
+                            std::any_of(name.begin(), name.end(), [](unsigned char ch){ return ch < 32 || ch == 127; }))
+                            throw std::runtime_error("Invalid LAN request");
+                        auto encoded = wire.at("modulus").get<std::string>();
+                        auto modulus = base64Decode(encoded);
+                        if (modulus.size() != 256 || base64Encode(modulus) != encoded)
+                            throw std::runtime_error("Invalid LAN key");
+                        client->modulus = encoded;
+                        if (trusted.contains(encoded)) client->lan = Lan::Allow;
+                        else {
+                            if (!state.lanRequest.id.empty() || trusted.size() >= 32)
+                                throw std::runtime_error("LAN pairing busy or device limit reached");
+                            state.lanRequest = {client->id, name + "  [" + hmac("AstroPhoto LAN", encoded).substr(0, 12) + "]", client->address};
+                            client->lan = Lan::Pending;
+                        }
+                        return;
+                    }
+                    if (client->lan != Lan::None && client->lan != Lan::Challenge)
+                        throw std::runtime_error("Awaiting PC approval");
+                    if (client->lan == Lan::None && (pairingUsed || Clock::now() > pairingDeadline))
                         throw std::runtime_error("Pairing QR expired or already used; generate a new QR on the PC");
                     client->auth.authenticate(wire);
                     client->authenticated = true;
-                    pairingUsed = true;
-                    state.token.clear();
-                    state.pairingSeconds = 0;
+                    if (client->lan == Lan::None) {
+                        pairingUsed = true;
+                        state.token.clear();
+                        state.pairingSeconds = 0;
+                    } else if (client->remember) {
+                        trusted.insert(client->modulus);
+                        saveTrust();
+                    }
                     state.peers.push_back({client->id, client->auth.device(), client->address});
                 }
                 socket.sendText(
@@ -327,6 +376,7 @@ struct Server::Impl {
     void run() {
         ix::initNetSystem();
         std::unique_ptr<ix::WebSocketServer> server;
+        LanDiscovery discovery;
         unsigned revision{};
         int active{};
         while (!quit) {
@@ -337,6 +387,7 @@ struct Server::Impl {
                     std::lock_guard lock(mutex);
                     state.busy = true;
                 }
+                discovery.stop();
                 if (server) {
                     server->stop();
                     server.reset();
@@ -345,6 +396,8 @@ struct Server::Impl {
                 {
                     std::lock_guard lock(mutex);
                     state.running = false;
+                    state.lanRequest = {};
+                    state.lanDiscovery = false;
                     state.peers.clear();
                     clients.clear();
                     state.token.clear();
@@ -406,6 +459,7 @@ struct Server::Impl {
                         }
                         {
                             std::lock_guard lock(mutex);
+                            state.lanDiscovery = discovery.start();
                             state.port = port;
                             state.token = key;
                             state.addresses = std::move(addresses);
@@ -421,6 +475,7 @@ struct Server::Impl {
                         if (!file) log("Warning", "Could not save server port");
                         log("Info", "WebSocket server listening on port " + std::to_string(port));
                     } catch (const std::exception& e) {
+                        discovery.stop();
                         if (server) {
                             server->stop();
                             server.reset();
@@ -428,6 +483,7 @@ struct Server::Impl {
                         {
                             std::lock_guard lock(mutex);
                             state.running = false;
+                            state.lanDiscovery = false;
                             state.token.clear();
                             state.error = e.what();
                         }
@@ -448,19 +504,38 @@ struct Server::Impl {
                         : 0;
                 if (!state.pairingSeconds) state.token.clear();
             }
+            if (server) discovery.poll(active, state.host);
             if (server)
                 for (const auto& socket : server->getClients()) {
-                    bool expired = false;
+                    using Lan = Client::Lan;
+                    std::string reply;
+                    bool expired = false, denied = false;
                     {
                         std::lock_guard lock(mutex);
                         auto it = clients.find(socket.get());
-                        expired = it != clients.end() && !it->second->authenticated &&
-                                  Clock::now() - it->second->opened > std::chrono::seconds(5);
+                        if (it == clients.end() || it->second->authenticated) continue;
+                        auto& c = *it->second;
+                        expired = Clock::now() - c.opened > std::chrono::seconds(c.lan == Lan::Pending ? 60 : 8);
+                        if (c.lan == Lan::Allow) {
+                            try {
+                                const auto secret = randomSecret();
+                                c.auth = Session(secret);
+                                auto challenge = c.auth.challenge(state.host);
+                                challenge["wrapped"] = wrapLanSecret(base64Decode(c.modulus), secret);
+                                reply = challenge.dump();
+                                c.opened = Clock::now();
+                                c.lan = Lan::Challenge;
+                                expired = false;
+                            } catch (...) { c.lan = Lan::Deny; }
+                        }
+                        denied = c.lan == Lan::Deny;
                     }
-                    if (expired) socket->close(1008, "Authentication timeout");
+                    if (expired || denied) socket->close(1008, denied ? "LAN pairing denied" : "Authentication timeout");
+                    else if (!reply.empty()) socket->sendText(reply);
                 }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
+        discovery.stop();
         if (server) server->stop();
         ix::uninitNetSystem();
     }
@@ -478,6 +553,23 @@ void Server::stop() {
     ++impl_->generation;
 }
 void Server::rotateSecret() {
+    ++impl_->generation;
+}
+void Server::answerLan(const std::string& id, bool allow) {
+    std::lock_guard lock(impl_->mutex);
+    if (id.empty() || id != impl_->state.lanRequest.id) return;
+    for (auto& [socket, c] : impl_->clients)
+        if (c->id == id && c->lan == Impl::Client::Lan::Pending) {
+            c->lan = allow ? Impl::Client::Lan::Allow : Impl::Client::Lan::Deny;
+            c->remember = allow;
+        }
+    impl_->state.lanRequest = {};
+}
+void Server::forgetLan() {
+    std::lock_guard lock(impl_->mutex);
+    impl_->trusted.clear();
+    impl_->saveTrust();
+    for (auto& [socket, c] : impl_->clients) c->remember = false;
     ++impl_->generation;
 }
 RemoteStatus Server::status() const {

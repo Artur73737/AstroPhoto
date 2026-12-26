@@ -63,10 +63,14 @@ public:
     void controlWindow(int action) { windowAction_ = action; }
     void controlExit() { exitRequested_ = true; }
     void remoteStatus(RemoteStatus state) {
-        if (!remote_.running && state.running) openPairing_ = true;
+        if (!state.lanRequest.id.empty() && state.lanRequest.id != remote_.lanRequest.id) {
+            openPairing_ = true;
+            showLanRequest_ = true;
+        }
         remote_ = std::move(state);
         if (!remotePortEdited_) remotePort_ = remote_.port;
     }
+    std::string lanDecision;
     int takeRemoteAction() { return std::exchange(remoteAction_, 0); }
     int remotePort() const { return remotePort_; }
     void mcpStatus(std::string value) { mcpStatus_ = std::move(value); }
@@ -119,6 +123,7 @@ private:
     Mailbox& mailbox_;
     Config config_;
     RemoteStatus remote_;
+    bool showLanRequest_{};
     int remoteAction_{}, remotePort_{47654};
     bool remotePortEdited_{}, showRemoteKey_{};
     bool openPairing_{};

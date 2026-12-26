@@ -1,8 +1,8 @@
 titleStart: Your camera.
 titleAccent: Your night sky.
-description: A focused desktop workspace for Canon EOS and experimental ZWO ASI astrophotography. Connect
-  your camera, refine your focus and plan your captures — with native C++20 at
-  the core.
+description: Focus, capture and stack on Windows with Canon EOS or experimental
+  ZWO ASI support. Open AstroPhoto Remote on Android to find your PC on the
+  local network and control your session from indoors.
 primaryCta:
   label: Download MSI / APK
   href: "#downloads"

@@ -528,6 +528,15 @@ int run(const RunOptions& options) {
                 case 3:
                     remoteServer->rotateSecret();
                     break;
+                case 4:
+                    remoteServer->answerLan(ui.lanDecision, true);
+                    break;
+                case 5:
+                    remoteServer->answerLan(ui.lanDecision, false);
+                    break;
+                case 6:
+                    remoteServer->forgetLan();
+                    break;
             }
         }
         const auto uiFrameStarted = std::chrono::steady_clock::now();

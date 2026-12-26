@@ -253,3 +253,87 @@ TEST(RemoteServer, RealSocketPairingCatalogReplayAndRestart) {
     std::error_code error;
     std::filesystem::remove(settings, error);
 }
+
+TEST(RemoteServer, LanRefusalLeavesQrAvailable) {
+    astro::ControlQueue queue;
+    astro::Mailbox mailbox;
+    auto settings = std::filesystem::temp_directory_path() / (randomSecret() + ".json");
+    Server server(queue, mailbox, settings);
+    const int port = ix::getFreePort();
+    server.start(port);
+    ASSERT_TRUE(eventually([&] { return server.status().running; }));
+    const auto token = server.status().token;
+    std::atomic<bool> closed{};
+    ix::WebSocket phone;
+    phone.disableAutomaticReconnection();
+    phone.setExtraHeaders({{"Origin", ""}});
+    phone.setUrl("ws://127.0.0.1:" + std::to_string(port) + "/astrophoto");
+    phone.setOnMessageCallback([&](const ix::WebSocketMessagePtr& msg) {
+        if (msg->type == ix::WebSocketMessageType::Message)
+            phone.sendText(Json{{"type", "lan_pair"}, {"device_name", "Test phone"},
+                                {"modulus", base64Encode(std::string(256, '\xff'))}}.dump());
+        if (msg->type == ix::WebSocketMessageType::Close) closed = true;
+    });
+    phone.start();
+    ASSERT_TRUE(eventually([&] { return !server.status().lanRequest.id.empty(); }));
+    const auto id = server.status().lanRequest.id;
+    server.answerLan(id + "-stale", true);
+    EXPECT_EQ(server.status().lanRequest.id, id);
+    EXPECT_TRUE(server.status().peers.empty());
+    server.answerLan(id, false);
+    EXPECT_TRUE(eventually([&] { return closed.load(); }));
+    EXPECT_EQ(server.status().token, token);
+    EXPECT_TRUE(server.status().lanRequest.id.empty());
+    EXPECT_TRUE(server.status().peers.empty());
+    phone.stop();
+    server.stop();
+    queue.close();
+    std::error_code error;
+    std::filesystem::remove(settings, error);
+}
+
+// Optional device test. Only a fingerprint verified independently over ADB
+// may be approved. No control queue consumer or camera is attached.
+TEST(RemoteServer, DISABLED_AndroidLanRoundTrip) {
+    auto root = std::filesystem::temp_directory_path() / randomSecret();
+    std::filesystem::create_directory(root);
+    astro::ControlQueue queue;
+    astro::Mailbox mailbox;
+    Server server(queue, mailbox, root / "remote.json");
+    server.start(47654);
+    ASSERT_TRUE(eventually([&] { return server.status().lanDiscovery; }));
+    const auto token = server.status().token;
+    std::cout << "Waiting for phone" << std::endl;
+    auto wait = [&](auto condition) {
+        for (int i = 0; i < 450; ++i) {
+            if (condition()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        return false;
+    };
+    ASSERT_TRUE(wait([&] { return !server.status().lanRequest.id.empty(); }));
+    const auto request = server.status().lanRequest;
+    std::cout << "Waiting for independently verified fingerprint" << std::endl;
+    std::string fingerprint;
+    std::cin >> fingerprint;
+    ASSERT_EQ(fingerprint.size(), 12u);
+    ASSERT_TRUE(request.name.ends_with("[" + fingerprint + "]"));
+    server.answerLan(request.id, true);
+    ASSERT_TRUE(wait([&] {
+        int authenticated = 0;
+        for (const auto& entry : server.status().logs)
+            if (entry.message.starts_with("Device authenticated:")) ++authenticated;
+        return authenticated >= 2;
+    }));
+    EXPECT_TRUE(server.status().lanTrusted);
+    EXPECT_TRUE(server.status().lanRequest.id.empty());
+    EXPECT_EQ(server.status().token, token);
+    server.forgetLan();
+    EXPECT_FALSE(server.status().lanTrusted);
+    server.stop();
+    queue.close();
+    ASSERT_TRUE(eventually([&] { return !server.status().running; }));
+    std::filesystem::remove(root / "remote.json");
+    std::filesystem::remove(root / "lan-phones.json");
+    std::filesystem::remove(root);
+}

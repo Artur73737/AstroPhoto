@@ -16,5 +16,7 @@ struct RemoteStatus {
     std::vector<RemotePeer> peers;
     std::vector<RemoteLog> logs;
     int pairingSeconds{};
+    RemotePeer lanRequest;
+    bool lanDiscovery{}, lanTrusted{};
 };
 }  // namespace astro

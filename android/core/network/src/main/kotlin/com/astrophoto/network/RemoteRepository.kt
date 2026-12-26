@@ -1,5 +1,6 @@
 package com.astrophoto.network
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -36,8 +37,54 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
     @Volatile private var previewSource = "raw_live"
     private var pollingError: String? = null
 
-    fun connect(address: String, key: String, device: String) {
+    private var searching: Job? = null
+    private val hosts = MutableStateFlow<List<LanHost>>(emptyList())
+    val lanHosts = hosts.asStateFlow()
+    private val lanActivity = MutableStateFlow(false)
+    val lanBusy = lanActivity.asStateFlow()
+    private var started = false
+
+    fun initialSearch(context: Context, device: String) {
+        if (started || generation != 0) return
+        started = true
+        searchLan(context, device)
+    }
+
+    fun searchLan(context: Context, device: String, selected: LanHost? = null) {
+        if (state.value.authenticated) return
         disconnect()
+        val app = context.applicationContext
+        val epoch = generation
+        lanActivity.value = true
+        mutable.value = RemoteState(status = "Searching local network…")
+        searching = scope.launch(Dispatchers.IO) {
+            try {
+                val results = selected?.let { listOf(it) } ?: LanDiscovery.find()
+                withContext(Dispatchers.Main.immediate) {
+                    if (epoch != generation) return@withContext
+                    if (results.size != 1) {
+                        hosts.value = results
+                        lanActivity.value = false
+                        mutable.value = RemoteState(status = if (results.isEmpty()) "No PC found. Retry or scan QR." else "Choose a PC")
+                    }
+                }
+                val host = results.singleOrNull() ?: return@launch
+                val identity = LanIdentity.load(app)
+                withContext(Dispatchers.Main.immediate) {
+                    if (epoch != generation) return@withContext
+                    searching = null
+                    open(host.address, "", device, identity)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { fail(epoch, e.message ?: "LAN discovery failed. Try QR.") }
+        }
+    }
+
+    fun connect(address: String, key: String, device: String) = open(address, key, device, null)
+
+    @Synchronized private fun open(address: String, key: String, device: String, identity: LanIdentity?) {
+        disconnect()
+        lanActivity.value = identity != null
         val epoch = ++generation
         mutable.value = RemoteState(status = "Connecting…"); sessionActive(true)
         scope.launch(Dispatchers.IO) {
@@ -47,22 +94,44 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                 require(uri.path == "/astrophoto") { "The WebSocket path must be /astrophoto" }
                 val resolved = InetAddress.getAllByName(uri.host)
                 require(resolved.isNotEmpty() && resolved.all { it.isSiteLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress }) { "Only local-network servers are supported" }
-                val wire = WireSession(key.trim())
+                var wire = if (identity == null) WireSession(key.trim()) else null
+                var requested = false
                 if (epoch != generation) return@launch
-                session = wire
-                socket = client.newWebSocket(Request.Builder().url(address.trim()).build(), object : WebSocketListener() {
+                val connection = client.newWebSocket(Request.Builder().url(address.trim()).build(), object : WebSocketListener() {
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         if (epoch != generation) return
                         try {
                             require(text.length < 64 * 1024 * 1024) { "Image response is too large" }
                             val envelope = Json.parseToJsonElement(text).jsonObject
                             if (envelope.text("type") == "challenge") {
-                                webSocket.send(wire.authenticate(envelope, device.trim()).toString())
+                                require(!state.value.authenticated)
+                                if (identity != null) {
+                                    if (!requested) {
+                                        requested = true
+                                        mutable.update { it.copy(status = "Approve on PC · " + identity.fingerprint) }
+                                        webSocket.send(buildJsonObject {
+                                            put("type", "lan_pair")
+                                            put("device_name", device.trim())
+                                            put("modulus", identity.modulus)
+                                        }.toString())
+                                        return
+                                    }
+                                    require(wire == null)
+                                    wire = WireSession(identity.unwrap(envelope.text("wrapped")))
+                                    if (epoch != generation) return
+                                }
+                                webSocket.send(requireNotNull(wire).authenticate(envelope, device.trim()).toString())
                             } else {
-                                val payload = wire.receive(envelope)
+                                val payload = requireNotNull(wire).receive(envelope)
                                 if (payload.text("type") == "authenticated") {
-                                    mutable.update { it.copy(status = "Connected", authenticated = true, serverName = payload.text("server_name")) }
-                                    startPolling()
+                                    synchronized(this@RemoteRepository) {
+                                        if (epoch != generation) return
+                                        socket = webSocket
+                                        session = wire
+                                        lanActivity.value = false
+                                        mutable.update { it.copy(status = "Connected", authenticated = true, serverName = payload.text("server_name")) }
+                                        startPolling(epoch)
+                                    }
                                 } else {
                                     val id = payload["id"]?.jsonPrimitive?.longOrNull
                                     val request = pending.remove(id)
@@ -76,25 +145,37 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                     }
                     override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                         if (epoch != generation) return
-                        try { val image = wire.receiveImage(bytes.toByteArray()); val id = image.first["id"]!!.jsonPrimitive.long; pendingImages.remove(id)?.complete(image) }
+                        try { val image = requireNotNull(wire).receiveImage(bytes.toByteArray()); val id = image.first["id"]!!.jsonPrimitive.long; pendingImages.remove(id)?.complete(image) }
                         catch (e: Exception) { fail(epoch, e.message ?: "Invalid image response"); webSocket.close(1008, "Invalid image response") }
                     }
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { fail(epoch, t.message ?: "Connection lost") }
-                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null); fail(epoch, "Server closed the connection ($code): $reason. Generate a new pairing QR if needed.") }
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null); fail(epoch, "Server closed the connection ($code): $reason") }
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { fail(epoch, "Disconnected ($code). Reconnect manually; commands are not replayed.") }
                 })
-                delay(8000)
-                if (epoch == generation && !state.value.authenticated) { socket?.cancel(); fail(epoch, "Pairing timed out. Check the PC server, key and private-network firewall.") }
+                synchronized(this@RemoteRepository) {
+                    if (epoch != generation) { connection.cancel(); return@launch }
+                    socket = connection
+                }
+                delay(if (identity == null) 8000L else 65000L)
+                if (epoch == generation && !state.value.authenticated) { connection.cancel(); fail(epoch, "Pairing timed out. Check the PC server, key and private-network firewall.") }
             } catch (e: Exception) { fail(epoch, e.message ?: "Connection failed") }
         }
     }
-    private fun fail(epoch: Int, message: String) {
+    @Synchronized private fun fail(epoch: Int, message: String) {
         if (epoch != generation) return
+        ++generation
+        socket?.cancel()
+        socket = null
+        session = null
+        lanActivity.value = false
         sessionActive(false); polling?.cancel(); pending.values.forEach { it.completeExceptionally(IllegalStateException(message)) }; pending.clear()
         pendingImages.values.forEach { it.completeExceptionally(IllegalStateException(message)) }; pendingImages.clear()
         mutable.update { it.copy(authenticated = false, status = "Disconnected", error = message, image = null, fps = 0f, busy = false) }
     }
-    fun disconnect() {
+    @Synchronized fun disconnect() {
+        searching?.cancel(); searching = null
+        pollingError = null
+        hosts.value = emptyList(); lanActivity.value = false
         sessionActive(false); generation++; polling?.cancel(); socket?.close(1000, "User disconnected"); socket = null; session = null
         pending.values.forEach { it.cancel() }; pending.clear(); lastCapture = ""; mutable.value = RemoteState()
         pendingImages.values.forEach { it.cancel() }; pendingImages.clear()
@@ -106,6 +187,7 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
     fun previewResolution(maxEdge: Int) { previewMaxEdge = maxEdge }
     fun processedPreview(enabled: Boolean) { previewSource = if (enabled) "live" else "raw_live" }
     suspend fun request(tool: String, arguments: JsonObject = JsonObject(emptyMap())): JsonElement {
+        currentCoroutineContext().ensureActive()
         check(state.value.authenticated) { "Pair with the PC first" }
         val id = ids.incrementAndGet(); val reply = CompletableDeferred<JsonElement>(); pending[id] = reply
         try {
@@ -205,11 +287,14 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
         }
     }
     suspend fun refresh() {
+        val epoch = generation
         val snapshot = request("get_state").jsonObject
         val settings = request("get_settings").jsonObject
-        mutable.update { it.copy(snapshot = snapshot.obj("state"), snapshotSampleNanos = System.nanoTime(), ui = snapshot.obj("ui"), settings = settings.obj("config")) }
+        currentCoroutineContext().ensureActive()
+        mutable.update { if (epoch != generation) it else it.copy(snapshot = snapshot.obj("state"), snapshotSampleNanos = System.nanoTime(), ui = snapshot.obj("ui"), settings = settings.obj("config")) }
     }
-    private fun startPolling() {
+    @Synchronized private fun startPolling(epoch: Int) {
+        if (epoch != generation || !state.value.authenticated) return
         polling?.cancel()
         polling = scope.launch(Dispatchers.IO) {
             try {
@@ -311,7 +396,16 @@ class RemoteRepository(private val scope: CoroutineScope, private val sessionAct
                     delay((interval - (System.nanoTime() - started) / 1_000_000).coerceAtLeast(1))
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { pollingError = e.message; mutable.update { it.copy(error = e.message) }; if (state.value.authenticated) { delay(1000); startPolling() } }
+            catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                synchronized(this@RemoteRepository) {
+                    if (epoch != generation) return@launch
+                    pollingError = e.message
+                    mutable.update { it.copy(error = e.message) }
+                }
+                delay(1000)
+                startPolling(epoch)
+            }
         }
     }
     suspend fun gallery(): JsonArray = request("gallery_list").jsonObject.array("items")
