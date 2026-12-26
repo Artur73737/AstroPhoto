@@ -1,6 +1,190 @@
 {
-  "checkedAt": "2026-11-24T11:24:14.855Z",
+  "checkedAt": "2026-12-26T16:07:48.738Z",
   "releases": [
+    {
+      "id": 498585780,
+      "tag": "v0.10.12",
+      "name": "AstroPhoto 0.10.12 / Android 0.4.11",
+      "url": "https://github.com/Artur73737/AstroPhoto/releases/tag/v0.10.12",
+      "publishedAt": "2026-12-26T16:02:20Z",
+      "prerelease": false,
+      "installers": [
+        {
+          "id": 947283565,
+          "name": "AstroPhoto-0.10.12-x64.msi",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.12/AstroPhoto-0.10.12-x64.msi",
+          "size": 109446866,
+          "sha256": "8b103c7f119663dc63a1678d802bbf22cbc4f10fc219b7d02cdc51e4ec6edf13",
+          "checksumUrl": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.12/AstroPhoto-0.10.12-x64.msi.sha256",
+          "updatedAt": "2026-12-26T16:02:18Z"
+        },
+        {
+          "id": 947283562,
+          "name": "AstroPhotoRemote-0.4.11.apk",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.12/AstroPhotoRemote-0.4.11.apk",
+          "size": 11829149,
+          "sha256": "91187de249dd44e7957cac78575ad15e10f90ab62791cb043c48d46d6459a9fe",
+          "checksumUrl": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.12/AstroPhotoRemote-0.4.11.apk.sha256",
+          "updatedAt": "2026-12-26T15:57:18Z"
+        }
+      ],
+      "assets": [
+        {
+          "name": "AstroPhoto-0.10.12-dependencies.json",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.12/AstroPhoto-0.10.12-dependencies.json"
+        },
+        {
+          "name": "AstroPhoto-0.10.12-x64.msi.sha256",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.12/AstroPhoto-0.10.12-x64.msi.sha256"
+        },
+        {
+          "name": "AstroPhotoRemote-0.4.11.apk.sha256",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.12/AstroPhotoRemote-0.4.11.apk.sha256"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.12/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "id": 498301301,
+      "tag": "v0.10.11",
+      "name": "AstroPhoto 0.10.11 / Android 0.4.10",
+      "url": "https://github.com/Artur73737/AstroPhoto/releases/tag/v0.10.11",
+      "publishedAt": "2026-12-26T10:46:07Z",
+      "prerelease": false,
+      "installers": [
+        {
+          "id": 945877284,
+          "name": "AstroPhoto-0.10.11-x64.msi",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.11/AstroPhoto-0.10.11-x64.msi",
+          "size": 109442770,
+          "sha256": "978fffa21b8aaf15e33843765c63d0eee2c48d0ffa779b016b3d0b97bd8ca530",
+          "checksumUrl": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.11/AstroPhoto-0.10.11-x64.msi.sha256",
+          "updatedAt": "2026-12-26T10:46:02Z"
+        },
+        {
+          "id": 945877266,
+          "name": "AstroPhotoRemote-0.4.10.apk",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.11/AstroPhotoRemote-0.4.10.apk",
+          "size": 11829149,
+          "sha256": "54dfb405b3f3d34699ecdb59e5e31cb2e7d37c138851a521cf70a6b075c33478",
+          "checksumUrl": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.11/AstroPhotoRemote-0.4.10.apk.sha256",
+          "updatedAt": "2026-12-26T10:42:08Z"
+        }
+      ],
+      "assets": [
+        {
+          "name": "AstroPhoto-0.10.11-dependencies.json",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.11/AstroPhoto-0.10.11-dependencies.json"
+        },
+        {
+          "name": "AstroPhoto-0.10.11-x64.msi.sha256",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.11/AstroPhoto-0.10.11-x64.msi.sha256"
+        },
+        {
+          "name": "AstroPhotoRemote-0.4.10.apk.sha256",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.11/AstroPhotoRemote-0.4.10.apk.sha256"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.11/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "id": 472815988,
+      "tag": "v0.10.10",
+      "name": "AstroPhoto 0.10.10 / Android 0.4.9",
+      "url": "https://github.com/Artur73737/AstroPhoto/releases/tag/v0.10.10",
+      "publishedAt": "2026-12-07T20:04:49Z",
+      "prerelease": false,
+      "installers": [
+        {
+          "id": 847147123,
+          "name": "AstroPhoto-0.10.10-x64.msi",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.10/AstroPhoto-0.10.10-x64.msi",
+          "size": 109434578,
+          "sha256": "dcd7aa73c3a37545ca309a9a1e725a3b775dbf922dcd425ad1cbef15b0ae327f",
+          "checksumUrl": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.10/AstroPhoto-0.10.10-x64.msi.sha256",
+          "updatedAt": "2026-12-07T20:04:37Z"
+        },
+        {
+          "id": 847147130,
+          "name": "AstroPhotoRemote-0.4.9.apk",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.10/AstroPhotoRemote-0.4.9.apk",
+          "size": 11829149,
+          "sha256": "dfb981b228a515168fe7d948adb3bc964479df3eabfd3682a7a3f479d653c7f9",
+          "checksumUrl": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.10/AstroPhotoRemote-0.4.9.apk.sha256",
+          "updatedAt": "2026-12-07T20:00:50Z"
+        }
+      ],
+      "assets": [
+        {
+          "name": "AstroPhoto-0.10.10-dependencies.json",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.10/AstroPhoto-0.10.10-dependencies.json"
+        },
+        {
+          "name": "AstroPhoto-0.10.10-x64.msi.sha256",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.10/AstroPhoto-0.10.10-x64.msi.sha256"
+        },
+        {
+          "name": "AstroPhotoRemote-0.4.9.apk.sha256",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.10/AstroPhotoRemote-0.4.9.apk.sha256"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.10/SHA256SUMS.txt"
+        }
+      ]
+    },
+    {
+      "id": 470498903,
+      "tag": "v0.10.9",
+      "name": "AstroPhoto 0.10.9 / Android 0.4.8 - Plate solve and preview controls",
+      "url": "https://github.com/Artur73737/AstroPhoto/releases/tag/v0.10.9",
+      "publishedAt": "2026-12-05T17:12:51Z",
+      "prerelease": false,
+      "installers": [
+        {
+          "id": 837503192,
+          "name": "AstroPhoto-0.10.9-x64.msi",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhoto-0.10.9-x64.msi",
+          "size": 109418192,
+          "sha256": "6b30a23c68201fe313928dbd3876eac7e9c94b1317b646dec74083e6d9f00b68",
+          "checksumUrl": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhoto-0.10.9-x64.msi.sha256",
+          "updatedAt": "2026-12-05T17:12:48Z"
+        },
+        {
+          "id": 837503194,
+          "name": "AstroPhotoRemote-0.4.8.apk",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhotoRemote-0.4.8.apk",
+          "size": 11779997,
+          "sha256": "8aa3eee8944f923be4985931ae7c4b7b63ba4a31bff3a3d330ef5d769a925d91",
+          "checksumUrl": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhotoRemote-0.4.8.apk.sha256",
+          "updatedAt": "2026-12-05T17:09:00Z"
+        }
+      ],
+      "assets": [
+        {
+          "name": "AstroPhoto-0.10.9-dependencies.json",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhoto-0.10.9-dependencies.json"
+        },
+        {
+          "name": "AstroPhoto-0.10.9-x64.msi.sha256",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhoto-0.10.9-x64.msi.sha256"
+        },
+        {
+          "name": "AstroPhotoRemote-0.4.8.apk.sha256",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhotoRemote-0.4.8.apk.sha256"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "url": "https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/SHA256SUMS.txt"
+        }
+      ]
+    },
     {
       "id": 456628512,
       "tag": "v0.10.8",
