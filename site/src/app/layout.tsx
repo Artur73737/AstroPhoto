@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "AstroPhoto — Your camera. Your night sky.",
     description: "A focused Windows workspace for Canon EOS astrophotography, written in C++20.",
-    images: [{ url: "screenshots/all.png", width: captures.images["all.png"].width, height: captures.images["all.png"].height, alt: "Complete AstroPhoto application workspace" }],
+    images: [{ url: "screenshots/windows-01016-workspace.png", width: captures.images["windows-01016-workspace.png"].width, height: captures.images["windows-01016-workspace.png"].height, alt: "Complete AstroPhoto application workspace" }],
     type: "website",
   },
 };

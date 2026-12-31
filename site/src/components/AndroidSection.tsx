@@ -2,10 +2,12 @@ import { publicAsset, repository } from "@/lib/paths";
 import captures from "@/content/screenshots.json";
 
 const screens = [
-  { image: "android-046-workspace.png", title: "A clear viewfinder", text: "Swipe the mode strip below the shutter. General settings sit on the left; the selected mode's parameters on the right. Landscape uses a side rail." },
-  { image: "android-046-focus.png", title: "Focus controls when needed", text: "Point measurement, supported lens commands and Normal/Stars peaking open in a settings sheet. Unsupported or busy-camera actions remain disabled." },
-  { image: "android-046-general.png", title: "Separate session and camera settings", text: "Preview preferences and general settings stay separate from Canon Photo/Sequence and ZWO native-frame Capture parameters. Advanced configuration and host tools remain accessible." },
-  { image: "android-046-updates.png", title: "Check the published APK", text: "Check for updates from General settings. The GitHub API supplies the Android version independently of Windows release tags, with no camera or PC connection required." },
+  { image: "android-0421-telescope.png", title: "Telescope controller", text: "Hold a cardinal letter or diagonal arrow to move the mount. Release to stop. Tracking status stays above the pad." },
+  { image: "android-0421-catalog.png", title: "Find a target", text: "Search for M42 to find NGC 1976. Check its J2000 coordinates before selecting the target. GoTo is a separate action." },
+  { image: "android-0421-workspace.png", title: "Camera workspace", text: "The PC is connected and ready for a camera. Swipe the bottom strip to move between modes." },
+  { image: "android-0421-focus.png", title: "Focus settings", text: "Scroll through lens controls and focus peaking without closing the sheet. Drag the title or handle down to dismiss it." },
+  { image: "android-0421-general.png", title: "Preview preferences", text: "Choose the Live View resolution and toggle the histogram or composition grid from General settings." },
+  { image: "android-0421-updates.png", title: "Check for updates", text: "Compare the installed APK with the latest release on GitHub. This check took place before 0.4.21 was published." },
 ] as const;
 
 export function AndroidSection() {
@@ -21,6 +23,6 @@ export function AndroidSection() {
         </figure>;
       })}
     </div>
-    <div className="android-caption"><p>Actual Android 0.4.6 captures from the connected Pixel 8 Pro, 24 November 2026, without a camera. No preview is simulated. The update-check image predates release publication. Pairing, settings and the update API were tested against the installed Windows host without a camera; optical acquisition was not requalified.</p><a className="text-link" href="#downloads">Get the Android APK ↓</a><a className="text-link" href={`${repository}/blob/main/docs/ANDROID_REMOTE.md`}>Pairing and setup ↗</a></div>
+    <div className="android-caption"><p>Captured on a Pixel 8 Pro running Android 0.4.21 with the Windows 0.10.16 host. The camera and mount were disconnected. System bars and the PC name are excluded.</p><a className="text-link" href="#downloads">Get the Android APK ↓</a><a className="text-link" href={`${repository}/blob/main/docs/ANDROID_REMOTE.md`}>Pairing and setup ↗</a></div>
   </section>;
 }

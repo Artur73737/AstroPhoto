@@ -4,10 +4,11 @@ A camera-style remote for the Windows AstroPhoto host. Kotlin, Jetpack Compose
 and Material 3; English interface; black viewfinder, cyan accents, shutter,
 gallery thumbnail, camera zoom pills and transient settings sheets.
 
-## Camera workspace (Android 0.4.6)
+## Camera workspace (Android 0.4.21)
 
-Android 0.4.7 keeps the same navigation and adds a directly visible Canon
-Sequence plan editor. Add, duplicate, select and remove rows; frame type, count,
+Swipe past Stack to open Telescope. Hold a letter or diagonal arrow to move the mount and release to stop. The settings, connection and gallery sheets close by dragging their header, tapping the close button or using Back.
+
+The Canon Sequence plan editor opens in mode settings. Add, duplicate, select and remove rows; frame type, count,
 output, Bulb/exposure, delays and camera choices are ordered together. The plan
 appears before camera controls. Apply changes only the host plan and waits for
 acknowledgement; Start remains the separate shutter action.

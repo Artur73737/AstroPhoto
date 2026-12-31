@@ -130,9 +130,9 @@ test("screenshot tabs switch image, accessible selection and keyboard focus toge
   assert.equal(tabs[1].getAttribute("aria-selected"), "true");
   assert.equal(tabs[0].tabIndex, -1);
   assert.equal(window.document.activeElement, tabs[1]);
-  assert.ok(container.querySelector("img")?.getAttribute("src")?.endsWith("/screenshots/camera.png"));
-  assert.equal(container.querySelector('[role="tabpanel"]')?.getAttribute("aria-labelledby"), "tab-camera");
+  assert.ok(container.querySelector("img")?.getAttribute("src")?.endsWith("/screenshots/windows-01016-light.png"));
+  assert.equal(container.querySelector('[role="tabpanel"]')?.getAttribute("aria-labelledby"), "tab-light");
   await act(async () => tabs[1].dispatchEvent(new window.KeyboardEvent("keydown", {key:"End",bubbles:true}) as unknown as Event));
   assert.equal(tabs[3].getAttribute("aria-selected"), "true");
-  assert.ok(container.querySelector("img")?.getAttribute("src")?.endsWith("/screenshots/true-north-polar-solve.png"));
+  assert.ok(container.querySelector("img")?.getAttribute("src")?.endsWith("/screenshots/windows-01016-north.png"));
 });

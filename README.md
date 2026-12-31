@@ -4,7 +4,7 @@ Windows astrophotography capture and processing, with an Android remote.
 C++20 and Dear ImGui on Windows; Kotlin, Jetpack Compose and Material 3 on
 Android. Cameras and image files stay on the PC.
 
-![AstroPhoto 0.10.8 workspace with a user-supplied sky image loaded from disk, camera disconnected](docs/site-captures/windows-0108-workspace.png)
+![AstroPhoto 0.10.16 workspace with a user-supplied sky image loaded from disk, camera disconnected](docs/site-captures/windows-01016-workspace.png)
 
 [Website](https://artur73737.github.io/AstroPhoto/) · [User guide](docs/USER_GUIDE.md) · [Releases](https://github.com/Artur73737/AstroPhoto/releases)
 
@@ -12,10 +12,10 @@ Android. Cameras and image files stay on the PC.
 
 | Platform | Package |
 | --- | --- |
-| Windows 10/11 x64 | [AstroPhoto 0.10.9 MSI](https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhoto-0.10.9-x64.msi) |
-| Android 8.0+ | [AstroPhoto Remote 0.4.8 APK](https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.9/AstroPhotoRemote-0.4.8.apk) |
+| Windows 10/11 x64 | [AstroPhoto 0.10.16 MSI](https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.16/AstroPhoto-0.10.16-x64.msi) |
+| Android 8.0+ | [AstroPhoto Remote 0.4.21 APK](https://github.com/Artur73737/AstroPhoto/releases/download/v0.10.16/AstroPhotoRemote-0.4.21.apk) |
 
-[Release notes, dependencies and SHA-256 checksums](https://github.com/Artur73737/AstroPhoto/releases/tag/v0.10.9)
+[Release notes, dependencies and SHA-256 checksums](https://github.com/Artur73737/AstroPhoto/releases/tag/v0.10.16)
 accompany both packages. Windows and Android versions are independent.
 
 The MSI installs **AstroController.exe**, Canon/ZWO runtimes, the ZWO driver,
@@ -26,31 +26,47 @@ driver installer is not bundled.
 
 The APK retains the release signing identity and upgrades earlier signed versions
 in place. Remove an old developer-signed debug installation once before installing
-the signed APK. An upgrade ends the in-memory session; scan a fresh PC QR afterwards.
+the signed APK. Reconnect over the trusted LAN or scan a fresh pairing QR.
+
+## Telescope and framing
+
+Open **Settings → Setup** on Windows to save an observing site, optics and sensor.
+In the floating telescope controller, select the OnStep serial port and connect.
+Hold **N, S, E or W** for one axis or a diagonal arrow for both. Release to stop.
+Android offers the same pad in **Telescope**, after **Stack**.
+
+Choose a catalog target, then use **GoTo** for the initial slew. **Finder**
+measures the offset with ASTAP and checks each correction with another exposure.
+**Auto ASTAP** repeats the check at your chosen interval while tracking.
+Check leveling and mount clearance first. The PC continues checks after a phone
+disconnect. Use **STOP** to end the cycle. [Controller guide](docs/telescope-lx200.md)
+
+| Light theme | Night theme |
+| --- | --- |
+| ![Full workspace with a narrow field solved in the light theme](docs/site-captures/windows-01016-light.png) | ![Full workspace with the red night display](docs/site-captures/windows-01016-night.png) |
+
+![Full Windows workspace with a solved field and the pole marked in magenta](docs/site-captures/windows-01016-north.png)
+
+The demo solve matched 166 stars with an RMS residual of 0.38 pixels. This measures
+the image fit. Geographic bearing requires verified location, time and leveling.
 
 ## Android workspace
 
-The viewfinder stays clear of permanent forms. Swipe or tap the mode strip below
-the shutter. **Bottom-left Settings** opens general/session options;
-**bottom-right Tune** opens the selected mode's parameters. Landscape uses a side
-rail. Native camera controls, advanced configuration and host tools remain available.
+Swipe the bottom strip to select a mode. **Settings** opens general preferences
+and **Tune** opens mode controls. Scroll through a sheet without dismissing it.
+To close it, drag the header down, tap the X or use Back.
 
-Android 0.4.7 exposes the Canon Sequence plan directly in mode settings, with
-Add/Duplicate/Remove row controls and per-row exposure/delay parameters. Windows
-0.10.8 gives Canon Sequence its own automatic-layout dock instead of hiding it
-behind the Log, and reopens it on connection.
+| Telescope | GoTo catalog | Camera |
+| --- | --- | --- |
+| ![Eight-direction telescope controller](docs/site-captures/android-0421-telescope.png) | ![M42 selected in the GoTo catalog](docs/site-captures/android-0421-catalog.png) | ![Windows host connected and camera offline](docs/site-captures/android-0421-workspace.png) |
 
-| Camera workspace | Focus settings |
-| --- | --- |
-| <img src="docs/site-captures/android-046-workspace.png" width="260" alt="Android 0.4.6 viewfinder and bottom mode navigation"> | <img src="docs/site-captures/android-046-focus.png" width="260" alt="Android 0.4.6 focus settings sheet"> |
+| Focus | General settings | App updates |
+| --- | --- | --- |
+| ![Focus settings sheet](docs/site-captures/android-0421-focus.png) | ![Preview settings](docs/site-captures/android-0421-general.png) | ![Update check before publication](docs/site-captures/android-0421-updates.png) |
 
-| General settings | Update check |
-| --- | --- |
-| <img src="docs/site-captures/android-046-general.png" width="260" alt="General settings and preview preferences"> | <img src="docs/site-captures/android-046-updates.png" width="260" alt="Actual GitHub update API result on Pixel 8 Pro"> |
-
-Actual Pixel 8 Pro captures from 24 November 2026, with no camera connected.
-Disabled optical controls reflect that state; no preview is simulated. Earlier
-connected-camera screenshots remain in [the capture directory](docs/site-captures).
+Pixel 8 Pro running Android app 0.4.21 with Windows host 0.10.16, camera and mount
+disconnected. The screenshots exclude the system bars and PC name. The update
+check predates this release.
 
 **General → App updates → Check for updates** queries the GitHub API and shows
 installed/latest APK versions and network errors. It works without a PC or camera
@@ -113,7 +129,7 @@ vendor SDK dependencies. Android requires JDK 17 and Android SDK/build tools 35.
 
 ```powershell
 ./scripts/build.ps1 -WithEDSDK -Configuration Release
-./scripts/package-release.ps1 -BuildDirectory out/build -Version 0.10.9
+./scripts/package-release.ps1 -BuildDirectory out/build -Version 0.10.16
 ./scripts/package-android.ps1
 ```
 

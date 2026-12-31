@@ -1,112 +1,67 @@
 {
-  "capturedAt": "2026-10-31T13:04:01.394Z",
-  "source": "AstroPhoto native MCP get_image(source=panel)",
-  "camera": "Canon EOS 1100D",
-  "scene": "Physical camera Live View of an indoor monitor test scene, not a night sky.",
+  "capturedAt": "2026-12-31",
+  "camera": "Disconnected",
+  "scene": "Project sky images loaded from disk. Pixel connected to the Windows server. Mount disconnected.",
   "images": {
-    "live-view.png": {
-      "width": 1318,
-      "height": 714,
-      "panel": "LiveView",
-      "liveRevision": 1514
-    },
-    "camera.png": {
-      "width": 581,
-      "height": 460,
-      "panel": "Camera",
-      "liveRevision": 1516
-    },
-    "sequences.png": {
-      "width": 637,
-      "height": 500,
-      "panel": "Sequence",
-      "liveRevision": 1517
-    },
-    "all.png": {
-      "width": 2540,
-      "height": 1018,
-      "panel": "Workspace",
-      "source": "Original full application screenshot supplied by the user as all.png"
-    },
-    "Screenshot_20261031-212516.png": {
-      "width": 1075,
-      "height": 2393,
-      "panel": "Android Live View",
-      "source": "Original Pixel 8 Pro screenshot supplied by the project author"
-    },
-    "Screenshot_20261031-212741.png": {
-      "width": 1075,
-      "height": 2393,
-      "panel": "Android focus",
-      "source": "Original Pixel 8 Pro screenshot supplied by the project author"
-    },
-    "Screenshot_20261031-212745.png": {
-      "width": 1075,
-      "height": 2393,
-      "panel": "Android camera settings",
-      "source": "Original Pixel 8 Pro screenshot supplied by the project author"
-    },
-    "Screenshot_20261031-212752.png": {
-      "width": 1075,
-      "height": 2393,
-      "panel": "Android advanced settings",
-      "source": "Original Pixel 8 Pro screenshot supplied by the project author"
-    },
-    "true-north-polar-solve.png": {
-      "width": 1500,
-      "height": 950,
-      "panel": "True North",
-      "capturedAt": "2026-11-23",
-      "source": "Actual Windows 0.10.1 framebuffer capture after fresh ASTAP centroid extraction and C++ Gaia matching of user-provided sky image 2; no camera acquisition or physical compass validation"
-    },
-    "android-046-workspace.png": {
+    "android-0421-catalog.png": {
       "width": 1344,
-      "height": 2992,
-      "panel": "android-046-workspace.png",
-      "capturedAt": "2026-11-24",
-      "source": "Actual Pixel 8 Pro ADB screenshot of signed Android 0.4.6; no camera connected, no simulated preview"
+      "height": 2645,
+      "panel": "catalog",
+      "source": "Pixel 8 Pro · signed 0.4.21 · Android instrumentation, system bars and PC name excluded"
     },
-    "android-046-focus.png": {
+    "android-0421-focus.png": {
       "width": 1344,
-      "height": 2992,
-      "panel": "android-046-focus.png",
-      "capturedAt": "2026-11-24",
-      "source": "Actual Pixel 8 Pro ADB screenshot of signed Android 0.4.6; no camera connected, no simulated preview"
+      "height": 2645,
+      "panel": "focus",
+      "source": "Pixel 8 Pro · signed 0.4.21 · Android instrumentation, system bars and PC name excluded"
     },
-    "android-046-general.png": {
+    "android-0421-general.png": {
       "width": 1344,
-      "height": 2992,
-      "panel": "android-046-general.png",
-      "capturedAt": "2026-11-24",
-      "source": "Actual Pixel 8 Pro ADB screenshot of signed Android 0.4.6; no camera connected, no simulated preview"
+      "height": 2645,
+      "panel": "general",
+      "source": "Pixel 8 Pro · signed 0.4.21 · Android instrumentation, system bars and PC name excluded"
     },
-    "android-046-updates.png": {
+    "android-0421-telescope.png": {
       "width": 1344,
-      "height": 2992,
-      "panel": "android-046-updates.png",
-      "capturedAt": "2026-11-24",
-      "source": "Actual Pixel 8 Pro ADB screenshot of signed Android 0.4.6; no camera connected, no simulated preview"
+      "height": 2645,
+      "panel": "telescope",
+      "source": "Pixel 8 Pro · signed 0.4.21 · Android instrumentation, system bars and PC name excluded"
     },
-    "windows-0107-workspace.png": {
+    "android-0421-updates.png": {
+      "width": 1344,
+      "height": 2645,
+      "panel": "updates",
+      "source": "Pixel 8 Pro · signed 0.4.21 · Android instrumentation, system bars and PC name excluded"
+    },
+    "android-0421-workspace.png": {
+      "width": 1344,
+      "height": 2645,
+      "panel": "workspace",
+      "source": "Pixel 8 Pro · signed 0.4.21 · Android instrumentation, system bars and PC name excluded"
+    },
+    "windows-01016-night.png": {
       "width": 1600,
       "height": 900,
-      "panel": "Windows 0.10.7 docking workspace",
-      "capturedAt": "2026-11-24",
-      "source": "Actual application framebuffer render with a user-supplied sky screenshot loaded from disk; disconnected camera, no simulated acquisition"
+      "panel": "night",
+      "source": "Windows 0.10.16 · application framebuffer"
     },
-    "windows-0108-workspace.png": {
+    "windows-01016-north.png": {
       "width": 1600,
       "height": 900,
-      "panel": "Windows 0.10.8 Canon Sequence and Log docks",
-      "capturedAt": "2026-11-24",
-      "source": "Actual application framebuffer with user-provided sky image loaded from disk, no camera acquisition; Sequence and Log visible in separate docks"
+      "panel": "north",
+      "source": "Windows 0.10.16 · application framebuffer"
     },
-    "windows-01012-workspace.png": {
+    "windows-01016-workspace.png": {
       "width": 1600,
       "height": 900,
-      "panel": "Windows 0.10.12 tabbed workspace",
-      "capturedAt": "2026-12-26",
-      "source": "Release application framebuffer with a project sky image loaded from disk and no camera connected"
+      "panel": "workspace",
+      "source": "Windows 0.10.16 · application framebuffer"
+    },
+    "windows-01016-light.png": {
+      "width": 1600,
+      "height": 900,
+      "panel": "light",
+      "source": "Windows 0.10.16 · application framebuffer"
     }
   }
 }

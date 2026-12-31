@@ -19,8 +19,8 @@ export function HeroSection({ content, brandName }: HeroSectionProps) {
         <Reveal delay={100} className="hero-preview">
           <figure className="app-frame">
             <div className="frame-title"><span className="hud-label">AstroPhoto / Full workspace</span><span className="hud-label">Windows x64</span></div>
-            <a href={publicAsset("/screenshots/windows-01012-workspace.png")} target="_blank" rel="noreferrer" aria-label="Open the full-size AstroPhoto application screenshot"><Image src={publicAsset("/screenshots/windows-01012-workspace.png")} alt="AstroPhoto with the Camera panel on the left, image tabs above the star field, focus controls on the right and sequences below" width={captures.images["windows-01012-workspace.png"].width} height={captures.images["windows-01012-workspace.png"].height} priority className="block h-auto w-full" /></a>
-            <figcaption className="frame-title"><span>Windows 0.10.12 · sky image loaded from disk · camera disconnected</span><a className="text-link" href={publicAsset("/screenshots/windows-01012-workspace.png")} target="_blank" rel="noreferrer">Full resolution ↗</a></figcaption>
+            <a href={publicAsset("/screenshots/windows-01016-workspace.png")} target="_blank" rel="noreferrer" aria-label="Open the full-size AstroPhoto application screenshot"><Image src={publicAsset("/screenshots/windows-01016-workspace.png")} alt="AstroPhoto with the Camera panel on the left, image tabs above the star field, focus controls on the right and sequences below" width={captures.images["windows-01016-workspace.png"].width} height={captures.images["windows-01016-workspace.png"].height} priority className="block h-auto w-full" /></a>
+            <figcaption className="frame-title"><span>Windows 0.10.16 · sky image loaded from disk · camera disconnected</span><a className="text-link" href={publicAsset("/screenshots/windows-01016-workspace.png")} target="_blank" rel="noreferrer">Full resolution ↗</a></figcaption>
           </figure>
         </Reveal>
       </div>

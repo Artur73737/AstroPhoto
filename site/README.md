@@ -16,7 +16,7 @@ npm run dev
 
 Development runs at `http://127.0.0.1:4173/`. The explicit loopback address and port avoid Windows TCP reservations that can block the default port 3000 with `EACCES`. If `NEXT_PUBLIC_BASE_PATH` is set, append that path to the URL. Development and static preview both use port 4173; stop one before starting the other.
 
-`prepare:assets` copies the complete seven-panel workspace and three unmodified native MCP panel captures plus four original Android screenshots from `../docs/site-captures/` and the real application SVG logo. The main image is the user-supplied `all.png`, preserved unchanged and showing the complete application UI. The capture manifest records source, pixel sizes, frame revisions and the panels used. The Live View image shows a physical Canon aimed at an indoor monitor test scene; it is not presented as a night-sky photograph.
+The prepare:assets script copies the full Windows workspace captures, Pixel 8 Pro screenshots and app logo. The manifest in ../docs/site-captures records image dimensions and sources. The camera and mount were disconnected. The Android screenshots omit system bars and the PC name.
 
 ## Build for GitHub Pages
 

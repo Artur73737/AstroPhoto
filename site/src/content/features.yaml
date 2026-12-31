@@ -64,8 +64,8 @@ items:
     index: "08"
     category: OnStep mount
     title: Point the telescope from your phone.
-    description: Hold any of eight directions to move, release to stop and check tracking
-      on the controller. On Windows, drag the panel to a second monitor and search
+    description: Hold N, S, E or W for an axis move, or a diagonal arrow for both axes.
+      Release to stop. On Windows, drag the panel to a second monitor and search
       the offline OpenNGC and HYG catalog by name or identifier.
   - id: finder
     index: "09"

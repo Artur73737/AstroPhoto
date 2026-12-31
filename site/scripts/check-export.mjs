@@ -35,7 +35,15 @@ for (const release of visibleReleases(snapshot.releases)) for (const installer o
   assert.ok(html.includes(installer.name), `Missing installer ${installer.name}`);
   if (installer.sha256) assert.ok(html.includes(installer.sha256), `Missing SHA-256 ${installer.name}`);
 }
-for (const filename of ["all.png", "live-view.png", "camera.png", "sequences.png"]) await access(path.join(root, "screenshots", filename));
+const captures = JSON.parse(await readFile(new URL("../src/content/screenshots.json", import.meta.url), "utf8"));
+for (const [filename, metadata] of Object.entries(captures.images)) {
+  const png = await readFile(path.join(root, "screenshots", filename));
+  assert.equal(png.readUInt32BE(16), metadata.width);
+  assert.equal(png.readUInt32BE(20), metadata.height);
+  if (filename.startsWith("windows-")) {
+    assert.ok(metadata.width >= 1280 && metadata.height >= 720, "Use a complete workspace capture");
+  }
+}
 const outputFiles = await readdir(root, { recursive: true });
 assert.ok(!outputFiles.some(file => /\.(msi|apk|exe|zip)$/i.test(file)), "Installer or archive copied into the website");
 console.log(`Static export verified: ${checked} local assets, all release installers/hashes, navigation anchors, screenshot files and base path "${base}".`);
