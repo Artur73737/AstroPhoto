@@ -1,6 +1,7 @@
 package com.astrophoto.gallery
 
 import androidx.compose.foundation.Image
+import com.astrophoto.designsystem.HeaderSheet
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,9 +29,8 @@ import kotlinx.serialization.json.*
     var selected by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { try { files = repository.gallery() } catch (e: Exception) { error = e.message } finally { loading = false } }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Photos on PC", style = MaterialTheme.typography.headlineSmall)
+    HeaderSheet("Photos on PC", dismiss) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Preview only · Nothing saved on this phone", style = MaterialTheme.typography.bodySmall)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

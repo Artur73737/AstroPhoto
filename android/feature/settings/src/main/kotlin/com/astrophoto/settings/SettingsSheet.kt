@@ -23,9 +23,8 @@ import com.astrophoto.settings.sequence.SequencePlanEditor
     LaunchedEffect(state.settings) { if (draft == baseline) { draft = state.settings; baseline = state.settings } }
     LaunchedEffect(state.busy, state.settings, state.error) { if (applying && !state.busy) { if (state.error == null) { draft = state.settings; baseline = state.settings }; applying = false } }
     var uiDraft by remember { mutableStateOf(JsonObject(emptyMap())) }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+    HeaderSheet(scope.title, dismiss) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.76f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(scope.title, style = MaterialTheme.typography.titleLarge)
             statusContent?.invoke()
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("${if (scope == SettingsScope.General) "General" else "Parameters"}", "Advanced", "Tools").forEachIndexed { i, label -> SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(label) } }

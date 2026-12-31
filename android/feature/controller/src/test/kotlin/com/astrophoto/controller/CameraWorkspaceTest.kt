@@ -58,6 +58,34 @@ class CameraWorkspaceTest {
         compose.onNodeWithText("Photo opened").assertExists()
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun sheetOnlyDragsFromHeader() {
+        var visible by mutableStateOf(true)
+        compose.setContent {
+            if (visible) com.astrophoto.controller.sheets.ModeSettingsSheet("Parameters", { visible = false }) {
+                repeat(60) { Text("Setting $it", Modifier.fillMaxWidth().height(48.dp)) }
+            }
+        }
+        val header = compose.onNodeWithTag("sheet-header")
+        header.assertIsDisplayed()
+        val body = compose.onNode(hasScrollAction())
+        fun scrollY() = body.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
+        body.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertTrue("Body must scroll", scrollY() > 0f)
+        repeat(3) { body.performTouchInput { swipeDown() }; compose.waitForIdle() }
+        assertEquals(0f, scrollY(), 1f)
+        header.assertIsDisplayed().performTouchInput { swipe(center, center + androidx.compose.ui.geometry.Offset(0f, height * 2f)) }
+        compose.waitForIdle()
+        header.assertDoesNotExist()
+    }
+
+    @Test fun telescopeDiagnosticsFromWindowsAreInEnglish() {
+        assertEquals("Finder - settling", englishMountMessage("Finder - stabilizzazione"))
+        assertEquals("OnStep: Camera busy", englishMountMessage("OnStep: Camera occupata"))
+        assertEquals("Tracking ON", englishMountMessage("Tracking ON"))
+    }
+
     @Test fun telescopeHoldSurvivesTelemetryAndReleasesOnce() {
         val events = mutableListOf<String>()
         val sample = mutableIntStateOf(0)
@@ -70,7 +98,16 @@ class CameraWorkspaceTest {
                     sync = { events.add("sync") }, pulse = { events.add("pulse") })
             }
         }
-        val north = compose.onNodeWithContentDescription("Freccia N")
+        for (dir in listOf("N", "S", "E", "W")) compose.onNodeWithText(dir).assertIsDisplayed()
+        for (dir in listOf("NE", "SE", "SW", "NW")) {
+            compose.onNodeWithText(dir).assertDoesNotExist()
+            compose.onNodeWithContentDescription("Move $dir").performTouchInput { down(center); up() }
+            compose.runOnIdle {
+                assertEquals(listOf(dir.lowercase(), "stop-" + dir.lowercase()), events)
+                events.clear()
+            }
+        }
+        val north = compose.onNodeWithContentDescription("Move N")
         north.performTouchInput { down(center) }
         repeat(8) {
             compose.runOnIdle { sample.intValue++ }

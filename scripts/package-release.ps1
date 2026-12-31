@@ -1,4 +1,4 @@
-param([string]$BuildDirectory='out/build', [string]$Version='0.10.15', [switch]$Isolated)
+param([string]$BuildDirectory='out/build', [string]$Version='0.10.16', [switch]$Isolated)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $build=Join-Path $root "$BuildDirectory/Release"

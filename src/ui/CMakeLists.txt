@@ -17,3 +17,14 @@ configure_file("${PROJECT_SOURCE_DIR}/src/ui/version/include/astro/ui/version/Bu
 if(ASTRO_WITH_ZWO)
  target_compile_definitions(astro_ui PRIVATE ASTRO_WITH_ZWO)
 endif()
+
+# Share the 24-unit SVG polygon with the Android controller.
+set(mount_svg "${PROJECT_SOURCE_DIR}/assets/telescope/mount-arrow.svg")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mount_svg}")
+file(READ "${mount_svg}" mount_icon)
+string(REGEX MATCH [=[points="([0-9., ]+)"]=] mount_points "${mount_icon}")
+if(NOT mount_points)
+    message(FATAL_ERROR "Missing mount arrow polygon")
+endif()
+string(REPLACE " " "}, {" mount_vertices "${CMAKE_MATCH_1}")
+file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/generated/MountArrow.inc" CONTENT "{${mount_vertices}}\n")

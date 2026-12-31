@@ -108,7 +108,8 @@ void TelescopePanel::directionPad(bool english) {
     draw->AddCircleFilled(centre,diameter*.5f,ImGui::GetColorU32(ImGuiCol_FrameBg),64);
     draw->AddCircle(centre,diameter*.5f-1,ImGui::GetColorU32(ImGuiCol_Border),64);
 
-    auto button = [&](const char* id,const char* text,float x,float y,float radius,ImGuiDir arrow) {
+    const float offset = diameter*.365f;
+    auto button = [&](const char* id,const char* text,float x,float y,float radius) {
         const ImVec2 at{centre.x+x,centre.y+y};
         ImGui::SetCursorScreenPos({at.x-radius,at.y-radius});
         const bool clicked = ImGui::InvisibleButton(id,{radius*2,radius*2});
@@ -116,22 +117,29 @@ void TelescopePanel::directionPad(bool english) {
                                             ImGui::IsItemHovered() ? ImGuiCol_ButtonHovered : ImGuiCol_Button);
         draw->AddCircleFilled(at,radius,color,32);
         if (ImGui::IsItemFocused()) draw->AddCircle(at,radius,ImGui::GetColorU32(ImGuiCol_NavHighlight),32,2);
-        const auto size = ImGui::CalcTextSize(text);
         const auto ink = ImGui::GetColorU32(ImGuiCol_Text);
-        draw->AddText({at.x-size.x*.5f,at.y-size.y*.5f+(arrow == ImGuiDir_None ? 0.f : radius*.30f)},ink,text);
-        if (arrow != ImGuiDir_None) {
-            const ImVec2 tip{at.x,at.y-radius*.49f};
-            const float dx = arrow == ImGuiDir_Right ? 1.f : arrow == ImGuiDir_Left ? -1.f : 0.f;
-            const float dy = arrow == ImGuiDir_Down ? 1.f : arrow == ImGuiDir_Up ? -1.f : 0.f;
-            const float h = radius*.20f;
-            draw->AddTriangleFilled({tip.x+dx*h,tip.y+dy*h},
-                                    {tip.x-dx*h-dy*h,tip.y-dy*h+dx*h},
-                                    {tip.x-dx*h+dy*h,tip.y-dy*h-dx*h},ink);
+        if (text) {
+            const float size = text[1] == '\0' ? std::min(ImGui::GetFontSize()*1.4f, radius*1.1f)
+                                               : ImGui::GetFontSize();
+            auto* font = ImGui::GetFont();
+            const auto bounds = font->CalcTextSizeA(size, FLT_MAX, 0.f, text);
+            draw->AddText(font, size, {at.x-bounds.x*.5f,at.y-bounds.y*.5f},ink,text);
+        } else {
+            // Rotate the upward SVG arrow onto the radial axis of this diagonal.
+            static constexpr ImVec2 arrow[] = {
+#include <MountArrow.inc>
+            };
+            const float scale = radius / (12.f * offset);
+            for (const auto& point : arrow) {
+                const float u = (point.x - 12.f) * scale, v = (point.y - 12.f) * scale;
+                draw->PathLineTo({at.x - y*u - x*v, at.y + x*u - y*v});
+            }
+            draw->PathFillConcave(ink);
         }
         return clicked;
     };
-    const auto jog = [&](const char* id,const char* cardinal,float x,float y,ImGuiDir arrow,telescope::Direction direction) {
-        button(id,cardinal,x,y,diameter*.103f,arrow);
+    const auto jog = [&](const char* id,const char* cardinal,float x,float y,telescope::Direction direction) {
+        button(id,cardinal,x,y,diameter*.103f);
         if (ImGui::IsItemActivated() && ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
             connected_ && !commandBusy() && !remoteHold_ && !pendingRelease_) {
             disableAuto();
@@ -147,20 +155,19 @@ void TelescopePanel::directionPad(bool english) {
             releaseRemoteHold();
         }
     };
-    const float offset = diameter*.365f;
     const float d = offset*.707107f;
-    jog("##mount-ne","NE",d,-d,ImGuiDir_None,telescope::Direction::northEast);
-    jog("##mount-nw","NW",-d,-d,ImGuiDir_None,telescope::Direction::northWest);
-    jog("##mount-se","SE",d,d,ImGuiDir_None,telescope::Direction::southEast);
-    jog("##mount-sw","SW",-d,d,ImGuiDir_None,telescope::Direction::southWest);
-    jog("##mount-north","N",0,-offset,ImGuiDir_Up,telescope::Direction::north);
-    jog("##mount-south","S",0,offset,ImGuiDir_Down,telescope::Direction::south);
-    jog("##mount-west","W",-offset,0,ImGuiDir_Left,telescope::Direction::west);
-    jog("##mount-east","E",offset,0,ImGuiDir_Right,telescope::Direction::east);
+    jog("##mount-ne",nullptr,d,-d,telescope::Direction::northEast);
+    jog("##mount-nw",nullptr,-d,-d,telescope::Direction::northWest);
+    jog("##mount-se",nullptr,d,d,telescope::Direction::southEast);
+    jog("##mount-sw",nullptr,-d,d,telescope::Direction::southWest);
+    jog("##mount-north","N",0,-offset,telescope::Direction::north);
+    jog("##mount-south","S",0,offset,telescope::Direction::south);
+    jog("##mount-west","W",-offset,0,telescope::Direction::west);
+    jog("##mount-east","E",offset,0,telescope::Direction::east);
     const bool live = telemetry_ && std::chrono::steady_clock::now()-displayedSample_ < std::chrono::seconds(1);
     const bool tracking = live && telemetry_->status.tracking;
     ImGui::BeginDisabled(!live);
-    if (button("##mount-sync",tracking ? "Off" : "Sync",0,0,diameter*.144f,ImGuiDir_None) && !remoteHold_ && !commandBusy())
+    if (button("##mount-sync",tracking ? "Off" : "Sync",0,0,diameter*.144f) && !remoteHold_ && !commandBusy())
         setTracking(!tracking);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",tracking ? (english ? "Disable tracking" : "Disattiva tracking") : (english ? "Sync and track" : "Sync e attiva tracking"));

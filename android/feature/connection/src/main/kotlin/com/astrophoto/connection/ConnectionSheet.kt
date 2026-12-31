@@ -3,6 +3,7 @@ package com.astrophoto.connection
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import com.astrophoto.designsystem.HeaderSheet
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,9 +34,8 @@ import kotlinx.serialization.json.*
             catch (e: Exception) { error = e.message }
         }
     }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Pair with your PC", style = MaterialTheme.typography.headlineSmall)
+    HeaderSheet("Pair with your PC", dismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (!state.authenticated) {
                 Text("Start the WebSocket server in AstroPhoto on your PC. Use the same private Wi-Fi network.")
                 OutlinedTextField(device, { device = it }, label = { Text("This device's name") },

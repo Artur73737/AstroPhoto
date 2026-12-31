@@ -1,5 +1,11 @@
 package com.astrophoto.controller
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -22,6 +28,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -32,6 +39,33 @@ import com.astrophoto.protocol.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.util.UUID
+
+// Windows 0.10.15 sends some mount diagnostics in Italian, even to English clients.
+private val mountDiagnostics = mapOf(
+    "Finder - stabilizzazione" to "Finder - settling",
+    "Conferma sensore in piano al polo" to "Confirm the sensor was level at the pole",
+    "Verifica connessione e stato montatura" to "Check the mount connection and status",
+    "Seleziona un profilo in Impostazioni > Setup" to "Select a profile in Settings > Setup",
+    "Verifica parametri ASTAP" to "Check ASTAP settings",
+    "Attendi montatura pronta e tracking attivo" to "Wait for the mount to be ready and tracking",
+    "Auto ASTAP OFF - verifica tracking" to "Auto ASTAP OFF - check tracking",
+    "Setup mancante" to "Missing setup",
+    "Camera occupata" to "Camera busy",
+    "Seleziona un soggetto" to "Select a target",
+    "Connetti OnStep / Connect OnStep" to "Connect OnStep",
+    "Verifica il profilo Setup e disattiva il controllo ASTAP" to "Check your setup profile and turn off Auto ASTAP",
+    "Profilo cambiato" to "Profile changed",
+    "Setup occupato" to "Setup busy",
+    "ASTAP: 1–1440 min, 0.001° ≤ errore < 5°" to "ASTAP: 1–1440 min, 0.001° ≤ error < 5°",
+)
+
+internal fun englishMountMessage(message: String): String {
+    if (message.isEmpty()) return message
+    mountDiagnostics[message]?.let { return it }
+    // A transport error may prefix the diagnostic with the command name.
+    val match = mountDiagnostics.entries.firstOrNull { message.endsWith(it.key) } ?: return message
+    return message.removeSuffix(match.key) + match.value
+}
 
 private suspend fun RemoteRepository.mount(action: String, data: JsonObjectBuilder.() -> Unit = {}): JsonObject =
     request("telescope_control", buildJsonObject { put("action", action); data() }).jsonObject
@@ -84,7 +118,7 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Comando non riuscito"
+                error = e.message?.let(::englishMountMessage) ?: "Command failed"
             } finally {
                 if (action != "stop") sending = false
             }
@@ -101,7 +135,7 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Telemetria non disponibile"
+                error = e.message?.let(::englishMountMessage) ?: "Telemetry unavailable"
             }
             delay(if (status.flag("connected")) 260L else 1200L)
         }
@@ -123,7 +157,7 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
                 val result = repository.mount("hold") {
                     put("token", token); put("begin", first); put("direction", direction); put("preset", speed)
                 }
-                if (!result.flag("accepted")) { held = null; error = "Movimento interrotto"; break }
+                if (!result.flag("accepted")) { held = null; error = "Motion stopped"; break }
                 first = false
                 delay(150)
             }
@@ -131,7 +165,7 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
             throw e
         } catch (e: Exception) {
             held = null
-            error = e.message ?: "Movimento non disponibile"
+            error = e.message?.let(::englishMountMessage) ?: "Motion unavailable"
         } finally {
             withContext(NonCancellable) {
                 withTimeoutOrNull(450) {
@@ -149,20 +183,20 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
         ) {
             val message = status.text("phase").ifBlank { status.text("message") }
             val mountState = when {
-                !authenticated -> "PC scollegato"
-                !connected -> "Disconnessa"
-                !trackingKnown -> "Dati in attesa"
-                telemetry.text("fault","0") != "0" -> "Errore " + telemetry.text("fault")
-                telemetry.flag("parked") -> "Parcheggiata"
-                telemetry.flag("paused") -> "In pausa"
-                telemetry.flag("moving") -> "In movimento"
-                else -> "Connessa"
+                !authenticated -> "PC disconnected"
+                !connected -> "Disconnected"
+                !trackingKnown -> "Waiting for data"
+                telemetry.text("fault","0") != "0" -> "Error " + telemetry.text("fault")
+                telemetry.flag("parked") -> "Parked"
+                telemetry.flag("paused") -> "Paused"
+                telemetry.flag("moving") -> "Moving"
+                else -> "Connected"
             }
             val phase = when {
-                held != null -> "Movimento manuale"
+                held != null -> "Manual slew"
                 message.startsWith("On-Step") || message.startsWith("OnStepX") || message == "Manual slew" ||
                     message == "Guide stopped" || message == "Tracking ON" || message == "Tracking OFF" -> ""
-                else -> message
+                else -> englishMountMessage(message)
             }
             val colors = MaterialTheme.colorScheme
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +208,7 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
                 }, color = if (tracking) colors.primary else colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge)
                 if (connected) TextButton(onClick = { dispatch("disconnect") }, enabled = !busy) {
-                    Text("Disconnetti")
+                    Text("Disconnect")
                 }
             }
             Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -189,7 +223,7 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
                     }
                     if (tracking) Text("OnStep  " + telescopeNumber(telemetry,"tracking_hz",5) + " Hz", style = MaterialTheme.typography.bodySmall)
                     Text(status.text("port") + "    A1  " + telescopeNumber(telemetry, "axis1_steps_s", 1) + "    A2  " +
-                        telescopeNumber(telemetry, "axis2_steps_s", 1) + " passi/s", maxLines = 1,
+                        telescopeNumber(telemetry, "axis2_steps_s", 1) + " steps/s", maxLines = 1,
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
@@ -199,17 +233,17 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
             if (!connected) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) {
-                        MountMenu(chosenPort?.text("label") ?: "Porta COM", ports.map { it.text("label") },
+                        MountMenu(chosenPort?.text("label") ?: "COM port", ports.map { it.text("label") },
                             enabled = authenticated && !busy) { index -> port = ports[index].text("id") }
                     }
-                    TextButton(onClick = { dispatch("ports") }, enabled = authenticated && !busy) { Text("Aggiorna") }
+                    TextButton(onClick = { dispatch("ports") }, enabled = authenticated && !busy) { Text("Refresh") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(baud, { baud = it.filter(Char::isDigit).take(7) }, label = { Text("Baud") },
                         singleLine = true, modifier = Modifier.width(110.dp))
                     val selectedBaud = baud.toIntOrNull()?.takeIf { it in 1200..2_000_000 }
                     Button(onClick = { dispatch("connect") { put("port", chosenPort!!.text("id")); put("baud", selectedBaud!!) } },
-                        enabled = authenticated && !busy && chosenPort != null && selectedBaud != null) { Text("Connetti OnStep") }
+                        enabled = authenticated && !busy && chosenPort != null && selectedBaud != null) { Text("Connect OnStep") }
                 }
             }
             val padEnabled = connected && (!busy || held != null)
@@ -225,19 +259,19 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
                 "R" + it.text("code") + " · " + telescopeNumber(it,"deg_s",3) + " °/s"
             }
             val active = reportedSpeeds.indexOfFirst { it.text("code").toIntOrNull() == speed } + 1
-            MountMenu("Velocità frecce  ·  " + speedLabels[active], speedLabels, connected && !busy && held == null) {
+            MountMenu("Slew speed  ·  " + speedLabels[active], speedLabels, connected && !busy && held == null) {
                 speed = if (it == 0) -1 else reportedSpeeds[it-1].text("code").toInt()
             }
             HorizontalDivider()
-            if (profiles.isNotEmpty()) MountMenu("Setup  ·  " + setup.ifBlank { "Scegli profilo" },
+            if (profiles.isNotEmpty()) MountMenu("Setup  ·  " + setup.ifBlank { "Select profile" },
                 profiles.map { it.text("name") }, authenticated && !busy && !automatic) { index ->
                 dispatch("setup") { put("profile", profiles[index].text("id").toLong()) }
             }
             val choice = target
             OutlinedButton(onClick = { catalog = true }, enabled = authenticated && !busy && !automatic, modifier = Modifier.fillMaxWidth()) {
-                Text(if (automatic) status.text("target") else choice?.name ?: "Catalogo · Scegli soggetto", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (automatic) status.text("target") else choice?.name ?: "Catalog · Select target", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (!automatic) Text(choice?.let { "J2000   RA %.4f°    Dec %+.4f°".format(it.ra,it.dec) } ?: "J2000   RA —    Dec —",
+            if (!automatic) Text(choice?.let { "J2000   RA %.4f°    Dec %+.4f°".format(java.util.Locale.US,it.ra,it.dec) } ?: "J2000   RA —    Dec —",
                 style = MaterialTheme.typography.bodySmall)
             fun point(action: String) {
                 if (choice == null) return
@@ -249,7 +283,7 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = level, enabled = connected && !busy && !automatic,
                     onCheckedChange = { checked -> dispatch("level") { put("enabled",checked) } })
-                Text("Al polo, lato lungo del sensore parallelo al suolo. Camera rimasta fissa sul telescopio.",
+                Text("At the pole, the long edge of the sensor was level. The camera has stayed fixed to the telescope.",
                     style = MaterialTheme.typography.bodySmall)
             }
             val ready = connected && !busy && !automatic && choice != null
@@ -266,14 +300,14 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
                     Column(Modifier.weight(1f)) {
                         Text("Auto ASTAP", style = MaterialTheme.typography.titleSmall)
                         Text(when {
-                            setup.isBlank() -> "Crea un profilo Setup sul PC"
-                            status.flag("auto_running") -> "Controllo e ricentraggio…"
-                            automatic && seconds == 0 -> "Attesa fotocamera"
-                            automatic -> "Prossimo controllo %02d:%02d".format(seconds / 60, seconds % 60)
-                            !level -> "Verifica livellamento al polo"
-                            !tracking -> "Richiede tracking attivo"
-                            choice == null -> "Scegli un soggetto"
-                            else -> "Ricentra oltre la soglia"
+                            setup.isBlank() -> "Create a setup profile on the PC"
+                            status.flag("auto_running") -> "Checking and recentering…"
+                            automatic && seconds == 0 -> "Waiting for camera"
+                            automatic -> "Next check %02d:%02d".format(java.util.Locale.US,seconds / 60, seconds % 60)
+                            !level -> "Confirm leveling at the pole"
+                            !tracking -> "Turn on tracking"
+                            choice == null -> "Select a target"
+                            else -> "Recenter beyond tolerance"
                         },style = MaterialTheme.typography.bodySmall)
                     }
                     if (setup.isNotBlank()) TextButton(onClick = { editLimits = true }, enabled = !busy && !automatic) {
@@ -301,22 +335,22 @@ internal fun TelescopeScreen(repository: RemoteRepository, authenticated: Boolea
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(minutes,{ minutes = it },singleLine = true,isError = interval == null,
-                                    label = { Text("Intervallo (1–1440 min)") })
+                                    label = { Text("Interval (1–1440 min)") })
                                 OutlinedTextField(limit,{ limit = it },singleLine = true,isError = degrees == null,
-                                    label = { Text("Tolleranza (0,001° fino a <5°)") })
+                                    label = { Text("Tolerance (0.001° to <5°)") })
                             }
                         },confirmButton = {
                             TextButton(enabled = interval != null && degrees != null && !busy && !automatic, onClick = {
                                 dispatch("finder_settings") { put("profile",id); put("minutes",interval!!); put("degrees",degrees!!) }
                                 editLimits = false
-                            }) { Text("Salva nel profilo") }
-                        },dismissButton = { TextButton(onClick = { editLimits = false }) { Text("Annulla") } })
+                            }) { Text("Save to profile") }
+                        },dismissButton = { TextButton(onClick = { editLimits = false }) { Text("Cancel") } })
                 }
             }
-            OutlinedTextField(fov, { fov = it }, label = { Text("Campo Finder (°) · vuoto per automatico") },
+            OutlinedTextField(fov, { fov = it }, label = { Text("Finder FOV (°) · blank for auto") },
                 singleLine = true, isError = fovNumber == null || fovNumber !in 0.0..89.999, enabled = !busy && !automatic,
                 modifier = Modifier.fillMaxWidth())
-            Text("Finder scatta, risolve e corregge il puntamento sul soggetto scelto.", style = MaterialTheme.typography.bodySmall)
+            Text("Finder takes a photo, solves the field and centers the selected target.", style = MaterialTheme.typography.bodySmall)
         }
     }
     if (catalog) MountCatalog(repository, onClose = { catalog = false }) {
@@ -350,15 +384,18 @@ internal fun MountPad(enabled: Boolean, held: String?, press: (String) -> Boolea
     val latestPress by rememberUpdatedState(press)
     val latestRelease by rememberUpdatedState(release)
     val colors = MaterialTheme.colorScheme
+    val arrowPath = stringResource(R.string.mount_arrow_path)
+    val arrow = remember(arrowPath) { PathParser().parsePathString(arrowPath).toPath() }
     Box(Modifier.size(240.dp).background(colors.surfaceVariant,CircleShape).border(1.dp,colors.outlineVariant,CircleShape)) {
-        listOf(Triple("n","▲\nN",Alignment.TopCenter), Triple("s","▼\nS",Alignment.BottomCenter),
-            Triple("w","◀\nW",Alignment.CenterStart), Triple("e","▶\nE",Alignment.CenterEnd),
-            Triple("ne","↗\nNE",Alignment.TopEnd), Triple("nw","↖\nNW",Alignment.TopStart),
-            Triple("se","↘\nSE",Alignment.BottomEnd), Triple("sw","↙\nSW",Alignment.BottomStart)).forEach { (id, label, align) ->
+        listOf(Triple("n",0f,Alignment.TopCenter), Triple("s",0f,Alignment.BottomCenter),
+            Triple("w",0f,Alignment.CenterStart), Triple("e",0f,Alignment.CenterEnd),
+            Triple("ne",45f,Alignment.TopEnd), Triple("nw",315f,Alignment.TopStart),
+            Triple("se",135f,Alignment.BottomEnd), Triple("sw",225f,Alignment.BottomStart)).forEach { (id, angle, align) ->
+            val ink = if (held == id) colors.onPrimary else colors.onPrimaryContainer
             Box(Modifier.align(align).padding(if (id.length == 1) 7.dp else 32.dp).size(52.dp)
                 .background(if (held == id) colors.primary else colors.primaryContainer,CircleShape)
                 .semantics {
-                    contentDescription = "Freccia " + id.uppercase()
+                    contentDescription = "Move " + id.uppercase()
                     role = Role.Button
                     onClick {
                         if (latestEnabled) {
@@ -376,12 +413,21 @@ internal fun MountPad(enabled: Boolean, held: String?, press: (String) -> Boolea
                         }
                     })
                 }, contentAlignment = Alignment.Center) {
-                Text(label, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    color = if (held == id) colors.onPrimary else colors.onPrimaryContainer)
+                if (id.length == 1) {
+                    Text(id.uppercase(), color = ink, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium)
+                } else {
+                    Canvas(Modifier.size(26.dp)) {
+                        rotate(angle) {
+                            scale(size.width / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+                                drawPath(arrow, ink)
+                            }
+                        }
+                    }
+                }
             }
         }
         FilledTonalButton(onClick = sync, enabled = enabled && held == null && syncEnabled, modifier = Modifier.align(Alignment.Center).size(68.dp), shape = CircleShape, contentPadding = PaddingValues(0.dp)) {
-            Text(if (tracking) "Disattiva" else "Sync", style = MaterialTheme.typography.labelMedium)
+            Text(if (tracking) "Track off" else "Sync", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -398,9 +444,9 @@ private fun CoordinateDialog(title: String, current: Target?, close: () -> Unit,
             OutlinedTextField(dec, { dec = it }, label = { Text("Dec J2000 (°)") }, singleLine = true)
         }
     }, confirmButton = {
-        TextButton(onClick = { confirm(Target(current?.name ?: "Coordinate J2000",a!!,d!!)) },
-            enabled = a != null && d != null) { Text("Conferma") }
-    }, dismissButton = { TextButton(onClick = close) { Text("Annulla") } })
+        TextButton(onClick = { confirm(Target(current?.name ?: "J2000 coordinates",a!!,d!!)) },
+            enabled = a != null && d != null) { Text("Confirm") }
+    }, dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
 }
 
 @Composable
@@ -432,26 +478,26 @@ private fun MountCatalog(repository: RemoteRepository, onClose: () -> Unit, goto
                 break
             }
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = e.message ?: "Catalogo non disponibile" }
+        catch (e: Exception) { error = e.message?.let(::englishMountMessage) ?: "Catalog unavailable" }
         finally { loading = false }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth(.94f).fillMaxHeight(.88f)) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Catalogo GoTo", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = onClose) { Text("Chiudi") }
+                    Text("GoTo catalog", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = onClose) { Text("Close") }
                 }
                 OutlinedTextField(query, { query = it.take(100); offset = 0 },
-                    label = { Text("Cerca M42, NGC, IC, HIP o nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    label = { Text("Search M42, NGC, IC, HIP or name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        MountMenu(listOf("Tutti","Cielo profondo","Stelle")[filter],listOf("Tutti","Cielo profondo","Stelle"),true) {
+                        MountMenu(listOf("All","Deep sky","Stars")[filter],listOf("All","Deep sky","Stars"),true) {
                             filter = it; offset = 0
                         }
                     }
                     Text("  " + total)
-                    TextButton(onClick = { manual = true }) { Text("Coordinate") }
+                    TextButton(onClick = { manual = true }) { Text("Coordinates") }
                 }
                 if (error.isNotBlank()) Text(error,color = MaterialTheme.colorScheme.error)
                 LazyColumn(Modifier.weight(1f)) {
@@ -470,18 +516,18 @@ private fun MountCatalog(repository: RemoteRepository, onClose: () -> Unit, goto
                         }
                     }
                     if (!loading && next in 1 until total) item {
-                        TextButton(onClick = { offset = next },modifier = Modifier.fillMaxWidth()) { Text("Altri risultati") }
+                        TextButton(onClick = { offset = next },modifier = Modifier.fillMaxWidth()) { Text("More results") }
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 val choice = selected
-                Text(choice?.name ?: "Seleziona un soggetto",maxLines = 1,overflow = TextOverflow.Ellipsis)
-                if (choice != null) Text("J2000  RA " + "%.4f".format(choice.ra) + "°   Dec " + "%.4f".format(choice.dec) + "°")
+                Text(choice?.name ?: "Select a target",maxLines = 1,overflow = TextOverflow.Ellipsis)
+                if (choice != null) Text("J2000  RA " + "%.4f".format(java.util.Locale.US,choice.ra) + "°   Dec " + "%.4f".format(java.util.Locale.US,choice.dec) + "°")
                 Button(onClick = { goto(choice!!) },enabled = choice != null,modifier = Modifier.fillMaxWidth()) {
-                    Text("Seleziona")
+                    Text("Select")
                 }
             }
         }
     }
-    if (manual) CoordinateDialog("GoTo · Coordinate",selected,{ manual = false },goto)
+    if (manual) CoordinateDialog("GoTo · Coordinates",selected,{ manual = false },goto)
 }

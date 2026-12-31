@@ -1,7 +1,12 @@
 plugins { id("com.android.library"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 android {
     namespace = "com.astrophoto.controller"; compileSdk = 35
-    defaultConfig { minSdk = 26 }
+    val arrowSvg = rootProject.file("../assets/telescope/mount-arrow.svg").readText()
+    val points = arrowSvg.substringAfter("points=\"").substringBefore('"')
+    defaultConfig {
+        minSdk = 26
+        resValue("string", "mount_arrow_path", "M $points Z")
+    }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

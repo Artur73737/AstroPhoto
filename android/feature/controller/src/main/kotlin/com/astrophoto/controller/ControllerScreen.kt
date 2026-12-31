@@ -127,7 +127,7 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                     if (telescope) {
                         if (hasMount) mountState.SaveableStateProvider("lx200") {
                             TelescopeScreen(repository, state.authenticated)
-                        } else Text("Collega il PC con il supporto LX200", Modifier.align(Alignment.Center), color = Color.White)
+                        } else Text("Connect to a PC with telescope support", Modifier.align(Alignment.Center), color = Color.White)
                     } else if (mode == CameraMode.Stack) StackPreview(state, Modifier.fillMaxSize(), previewRotation)
                     else LivePreview(state, repository, mode.title, showCapture && !state.isZwo && mode == CameraMode.Photo, showHistogram, { sheet = CameraSheet.Connection }, Modifier.fillMaxSize(), showGrid, previewRotation)
                 }

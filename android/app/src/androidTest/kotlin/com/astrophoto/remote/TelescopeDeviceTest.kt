@@ -48,32 +48,32 @@ class TelescopeDeviceTest {
         assertTrue(state.obj("telemetry").array("presets").isNotEmpty())
         mount("release") { put("token","no-active-test-motion") }
 
-        compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("mode-carousel"))).performScrollToNode(hasText("Telescopio"))
-        compose.onNodeWithText("Telescopio").performClick()
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Disconnetti",substring=true).fetchSemanticsNodes().isNotEmpty() }
-        for (dir in listOf("N","S","W","E","NE","NW","SE","SW")) compose.onNodeWithContentDescription("Freccia $dir").assertExists()
+        compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("mode-carousel"))).performScrollToNode(hasText("Telescope"))
+        compose.onNodeWithText("Telescope").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Disconnect",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        for (dir in listOf("N","S","W","E","NE","NW","SE","SW")) compose.onNodeWithContentDescription("Move $dir").assertExists()
         val tracking = state.obj("telemetry").flag("tracking")
-        compose.onNodeWithText(if (tracking) "Disattiva" else "Sync").assertExists()
+        compose.onNodeWithText(if (tracking) "Track off" else "Sync").assertExists()
         compose.onNodeWithText(if (tracking) "✓ Tracking ON" else "Tracking OFF").assertIsDisplayed()
-        compose.onNodeWithText("Catalogo · Scegli soggetto").performScrollTo().performClick()
-        compose.onNodeWithText("Catalogo GoTo").assertIsDisplayed()
-        compose.onNodeWithText("Cerca M42, NGC, IC, HIP o nome").performTextInput("M42")
+        compose.onNodeWithText("Catalog · Select target").performScrollTo().performClick()
+        compose.onNodeWithText("GoTo catalog").assertIsDisplayed()
+        compose.onNodeWithText("Search M42, NGC, IC, HIP or name").performTextInput("M42")
         compose.waitUntil(15000) {
             compose.onAllNodesWithText("NGC1976",substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("NGC1976",substring = true).performClick()
-        compose.onNodeWithText("Seleziona").performClick()
+        compose.onNodeWithText("Select").performClick()
         compose.onNodeWithText("NGC1976",substring = true).assertExists()
         compose.onNodeWithText("GoTo").assertIsEnabled()
         compose.onNodeWithText("Finder").assertIsNotEnabled()
-        compose.onNodeWithText("Al polo, lato lungo", substring = true).assertExists()
+        compose.onNodeWithText("At the pole, the long edge", substring = true).assertExists()
         compose.onNodeWithText("STOP").assertIsEnabled()
         compose.onNodeWithText("Auto ASTAP").performScrollTo().assertIsDisplayed()
         assertFalse(state.flag("auto_center"))
         if (state.containsKey("setup_id")) {
             compose.onNodeWithText(" min · ",substring = true).performClick()
-            compose.onNodeWithText("Salva nel profilo").assertIsEnabled()
-            compose.onNodeWithText("Annulla").performClick()
+            compose.onNodeWithText("Save to profile").assertIsEnabled()
+            compose.onNodeWithText("Cancel").performClick()
         }
         val full = mount("catalog")
         assertEquals(133659,full.text("total").toInt())
