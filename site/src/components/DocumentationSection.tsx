@@ -72,9 +72,9 @@ const guides = [
     title: "Point and center an OnStep mount",
     label: "08 / Telescope",
     paragraphs: [
-      "On Windows, open Settings → Setup and save your observing location, telescope and camera. Open the telescope panel and connect the mount using its serial port and baud rate. The Telescope tab on Android controls the same mount through the PC.",
+      "Telescope control is available from Windows 0.10.15 and Android 0.4.16. On Windows, open Settings → Setup and save your observing location, telescope and camera. Open the telescope panel and connect the mount using its serial port and baud rate. The Telescope tab on Android controls the same mount through the PC.",
       "Choose a catalog target or enter J2000 coordinates. GoTo sends the initial slew to OnStep. Check the camera orientation and leveling requirements before running Finder. It solves a fresh exposure with ASTAP, applies directional pulses and takes another exposure to verify the result.",
-      "With tracking active, set the interval and angular tolerance in Setup. Auto ASTAP corrects framing only when the measured offset exceeds that tolerance. Checks continue on the PC if the phone disconnects. Use STOP on the controller to end the cycle.",
+      "With tracking active, set the interval and angular tolerance in Setup. The defaults are 5 minutes and 0.05° (3 arcminutes). Auto ASTAP corrects framing only when the measured offset exceeds that tolerance. Checks continue on the PC if the phone disconnects. Use STOP on the controller to end the cycle.",
     ],
     path: "docs/telescope-lx200.md", link: "OnStep controller guide (Italian)",
   },
