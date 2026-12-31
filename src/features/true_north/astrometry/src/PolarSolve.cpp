@@ -14,8 +14,10 @@ stacking::PlateSolution solvePolarField(const std::filesystem::path& file, const
         image.rgba.clear();
         auto reference = detail::catalog(pathFromUtf8(options.solverDatabase));
         auto sources = detail::extract(file, options, cancelled, progress);
+        if (progress) progress("Polar candidates: " + std::to_string(sources.size()) +
+                               ", field height (deg, 0 auto): " + std::to_string(options.solverFov));
         auto match =
-            detail::recover(reference, sources, width, height, options.solverTimeoutSeconds, cancelled, progress);
+            detail::recover(reference, sources, width, height, options.solverTimeoutSeconds, cancelled, progress, options.solverFov);
         auto best = match.transform;
         double det = best.a * best.d - best.b * best.c;
         stacking::PlateSolution solution;

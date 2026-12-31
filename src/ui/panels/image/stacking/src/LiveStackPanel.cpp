@@ -29,8 +29,12 @@ void MainWindow::stackControls(const Snapshot& s) {
     if (ImGui::Button(st.pauseRequested ? label("Resume", "Riprendi") : label("Pause", "Pausa")))
         send(st.pauseRequested ? Action::ResumeStack : Action::PauseStack);
     ImGui::EndDisabled();
-    widgets::sameLineIfFits(st.phase.c_str());
-    ImGui::TextWrapped("%s", st.phase.c_str());
+    // Keep the phase and exposure on a single row throughout the stack.
+    const bool timed = st.active && st.exposureSeconds > .25;
+    char progress[128];
+    std::snprintf(progress, sizeof(progress), "%s  %.1f / %.1f s", st.phase.c_str(), st.exposureElapsed, st.exposureSeconds);
+    const float fraction = timed && st.phase == "exposing" ? float(st.exposureElapsed / st.exposureSeconds) : 0.f;
+    ImGui::ProgressBar(fraction, {-1, 0}, timed ? progress : st.phase.c_str());
     ImGui::BeginDisabled(st.active);
     if (ImGui::TreeNode(label("Rebuild from CR2 folder", "Ricostruisci da cartella CR2"))) {
         ImGui::TextWrapped("%s", label("Empty = camera. Select the frames folder of an interrupted run to rebuild into "
@@ -196,21 +200,9 @@ void MainWindow::stackControls(const Snapshot& s) {
                   "corso."));
     }
     ImGui::EndDisabled();
-    if (st.active && st.exposureSeconds > .25) {
-        char text[80];
-        std::snprintf(text, sizeof(text), "%.1f / %.1f s", st.exposureElapsed, st.exposureSeconds);
-        ImGui::ProgressBar(st.phase == "exposing" ? float(st.exposureElapsed / st.exposureSeconds) : 0, {-1, 0}, text);
-    }
     ImGui::Text("Frame HFD %.2f / FWHM %.2f px", st.hfd, st.fwhm);
     ImGui::Text("Stack HFD %.2f / FWHM %.2f px", st.stackHfd, st.stackFwhm);
-    ImGui::TextWrapped("%s", translatedMessage(st.detail).c_str());
-    if (!st.astrometry.empty()) ImGui::TextWrapped("%s", st.astrometry.c_str());
-    if (!st.resultSummary.empty() && !st.active) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.35f, .85f, .45f, 1));
-        ImGui::TextWrapped("%s", st.resultSummary.c_str());
-        ImGui::PopStyleColor();
-    }
-    if (!st.finalFile.empty()) ImGui::TextWrapped("%s", st.finalFile.c_str());
+
 }
 void MainWindow::stackLevels(const Snapshot& s) {
     const auto& st = s.stack;
@@ -296,5 +288,13 @@ void MainWindow::stackLevels(const Snapshot& s) {
     }
     ImGui::EndDisabled();
     ImGui::EndGroup();
+    ImGui::TextWrapped("%s", translatedMessage(st.detail).c_str());
+    if (!st.astrometry.empty()) ImGui::TextWrapped("%s", st.astrometry.c_str());
+    if (!st.resultSummary.empty() && !st.active) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.35f, .85f, .45f, 1));
+        ImGui::TextWrapped("%s", st.resultSummary.c_str());
+        ImGui::PopStyleColor();
+    }
+    if (!st.finalFile.empty()) ImGui::TextWrapped("%s", st.finalFile.c_str());
 }
 }  // namespace astro::ui

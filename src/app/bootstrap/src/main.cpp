@@ -380,7 +380,7 @@ int run(const RunOptions& options) {
         glfwShowWindow(window);
         glfwMaximizeWindow(window);
     }
-    // Windows composes the single native surface. Keep the render loop free of
+    // Keep the main and floating window render loops free of
     // a driver VSync wait; its cancellable idle budget already limits CPU use.
     glfwMakeContextCurrent(window);
     glfwSwapInterval(0);
@@ -395,7 +395,7 @@ int run(const RunOptions& options) {
         }
     } imguiGuard;
     ImGui::GetIO().IniFilename = nullptr;
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable;
     ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
     const auto layoutPath = folder / "workspace-layout.ini";
     std::string layout;
@@ -490,6 +490,10 @@ int run(const RunOptions& options) {
         ui.controlState(view);
     }
     int frames = 0;
+    std::optional<astro::ui::TelescopePanel> detachedTest;
+    if (options.smoke && GetEnvironmentVariableW(L"ASTRO_SMOKE_TELESCOPE",nullptr,0)) {
+        detachedTest.emplace().visible = true;
+    }
     std::string frameError;
     std::uint64_t previewRevision{};
     std::string testPreviewStatus;
@@ -542,9 +546,6 @@ int run(const RunOptions& options) {
         const auto uiFrameStarted = std::chrono::steady_clock::now();
         glfwPollEvents();
         const auto state = mailbox.snapshot();
-#ifdef ASTRO_WITH_ZWO
-        astro::ui::updateNorthCapture();
-#endif
         if (updateChecker) {
             if (ui.takeUpdateCheckRequest()) {
                 if (updateChecker->running())
@@ -656,6 +657,13 @@ int run(const RunOptions& options) {
                   {capturedTexture.id, capturedTexture.width, capturedTexture.height,
                    testPreviewStatus.empty() ? photos.status() : testPreviewStatus, &capturedTexture.histogram},
                   {}, {stackTexture.id, stackTexture.width, stackTexture.height});
+        if (detachedTest) {
+            detachedTest->render(false);
+            if (frames == 10) {
+                const auto* main = ImGui::GetMainViewport();
+                ImGui::SetWindowPos("###Telescope",{main->Pos.x + main->Size.x + 12, main->Pos.y + 12});
+            }
+        }
         if (ui.exitRequested()) glfwSetWindowShouldClose(window, GLFW_TRUE);
         if (!frameError.empty()) {
             ImGui::Begin("Errore anteprima");
@@ -671,6 +679,9 @@ int run(const RunOptions& options) {
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         nightDisplay.render(framebufferWidth, framebufferHeight, ui.nightTheme());
         glfwSwapBuffers(window);
+        ImGui::UpdatePlatformWindows();
+        ImGui::RenderPlatformWindowsDefault();
+        glfwMakeContextCurrent(window);
         if (control)
             control->pump([&](const std::string& text) {
                 const auto remoteRequest = astro::ControlJson::parse(text);
@@ -820,13 +831,19 @@ int run(const RunOptions& options) {
                 report << name << " dock=" << panel->DockId << " pos=" << panel->Pos.x << "," << panel->Pos.y
                        << " size=" << panel->Size.x << "," << panel->Size.y << "\n";
             }
-            if (ImGui::GetPlatformIO().Viewports.Size != 1)
+            if (detachedTest) {
+                const auto* panel = ImGui::FindWindowByName("###Telescope");
+                if (!panel || !panel->Viewport || panel->Viewport == vp || !panel->Viewport->PlatformHandleRaw ||
+                    !IsWindow(static_cast<HWND>(panel->Viewport->PlatformHandleRaw)) || work.Contains(panel->Rect()))
+                    throw std::runtime_error("Telescope did not detach from the main window");
+                report << "Telescope detached at " << panel->Pos.x << "," << panel->Pos.y << "\n";
+            } else if (ImGui::GetPlatformIO().Viewports.Size != 1)
                 throw std::runtime_error("Unexpected detached native viewport");
             const auto hwnd = glfwGetWin32Window(window);
             const auto exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             if ((exStyle & WS_EX_TOOLWINDOW) || GetWindow(hwnd, GW_OWNER))
                 throw std::runtime_error("Main window is not taskbar eligible");
-            report << "native_windows=1 docked_panels=" << docked << " visible_panels=" << visible
+            report << "native_windows=" << ImGui::GetPlatformIO().Viewports.Size << " docked_panels=" << docked << " visible_panels=" << visible
                    << " taskbar_entries=1\n";
             glfwMakeContextCurrent(window);
             glViewport(0, 0, framebufferWidth, framebufferHeight);

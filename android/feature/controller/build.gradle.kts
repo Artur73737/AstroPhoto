@@ -22,5 +22,6 @@ dependencies {
     api("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.activity:activity-compose:1.9.3")
     implementation(project(":core:network")); implementation(project(":core:designsystem")); implementation(project(":feature:settings")); implementation(project(":feature:gallery"))
 }

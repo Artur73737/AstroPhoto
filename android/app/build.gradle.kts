@@ -5,7 +5,7 @@ android {
     testBuildType = providers.gradleProperty("astrophotoTestBuildType").getOrElse("debug")
     defaultConfig {
         applicationId = "com.astrophoto.remote"; minSdk = 26; targetSdk = 35
-        versionCode = 17; versionName = "0.4.11"
+        versionCode = 22; versionName = "0.4.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
     }

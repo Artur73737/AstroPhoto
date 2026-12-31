@@ -90,6 +90,9 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
             PrimaryAction.StopPointFocus -> command("point_focus_control", "stop")
         }
     }
+    val telescope = mode == CameraMode.Telescope
+    val hasMount = state.tools.any { (it as? JsonObject)?.text("name") == "telescope_control" }
+    val mountState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Surface(color = Color.Black, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
         CameraWorkspace(
@@ -121,13 +124,17 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
             },
             preview = { modifier ->
                 Box(modifier) {
-                    if (mode == CameraMode.Stack) StackPreview(state, Modifier.fillMaxSize(), previewRotation)
+                    if (telescope) {
+                        if (hasMount) mountState.SaveableStateProvider("lx200") {
+                            TelescopeScreen(repository, state.authenticated)
+                        } else Text("Collega il PC con il supporto LX200", Modifier.align(Alignment.Center), color = Color.White)
+                    } else if (mode == CameraMode.Stack) StackPreview(state, Modifier.fillMaxSize(), previewRotation)
                     else LivePreview(state, repository, mode.title, showCapture && !state.isZwo && mode == CameraMode.Photo, showHistogram, { sheet = CameraSheet.Connection }, Modifier.fillMaxSize(), showGrid, previewRotation)
                 }
             },
-            status = { CameraStatus(state, mode) },
+            status = { if (!telescope) CameraStatus(state, mode) },
             regulator = {
-                if (regulatorVisible) selectedParameter?.let { parameter ->
+                if (!telescope && regulatorVisible) selectedParameter?.let { parameter ->
                     key(state.isZwo, parameter.text("id")) {
                         CameraParameterRegulator(
                             parameter, state, repository,
@@ -150,7 +157,7 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                 }
             },
             parameters = {
-                CameraParameterStrip(
+                if (!telescope) CameraParameterStrip(
                     cameraParameters,
                     selectedParameter?.text("id"),
                     onScrollChanged = { scrolling ->
@@ -167,7 +174,7 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                 }
             },
             shutter = {
-                ShutterControls(mode, action, state, secondary = {
+                if (!telescope) ShutterControls(mode, action, state, secondary = {
                     when {
                         state.captureActive -> {
                             val paused = state.snapshot.obj("sequence").text("state") in listOf("Paused", "In pausa")
@@ -209,6 +216,7 @@ private enum class CameraSheet { None, General, Mode, Connection, Gallery, Logs 
                 CameraMode.Sequence -> SettingsScope.Sequence
                 CameraMode.Capture -> SettingsScope.CaptureArea
                 CameraMode.Focus -> SettingsScope.Focus
+                CameraMode.Telescope -> SettingsScope.Photo
                 CameraMode.Stack -> SettingsScope.Stack
             }
             SettingsSheet(state, repository, dismiss, settingsScope, viewerOptions = {

@@ -4,9 +4,7 @@
 #include <astro/ui/widgets/analysis/AnalysisOverlay.hpp>
 #include <cstdio>
 #include <imgui_internal.h>
-#ifdef ASTRO_WITH_ZWO
 #include <astro/features/true_north/workspace/ZwoWorkspace.hpp>
-#endif
 namespace astro::ui {
 using namespace widgets;
 void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Preview stack) {
@@ -37,9 +35,7 @@ void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Pre
         if (!asi) tab(tr("Scatto corrente"), Shot);
         tab(asi ? (config_.language == "en" ? "Sensor stream" : "Flusso sensore") : "Live View", Stream);
         tab("Live stacking", Stack);
-#ifdef ASTRO_WITH_ZWO
         tab("Plate solve / True North", North);
-#endif
         ImGui::EndTabBar();
     }
     storage->SetInt(key, selected);
@@ -49,13 +45,11 @@ void MainWindow::liveView(const Snapshot& s, Preview live, Preview captured, Pre
         viewLive_ = asi || selected == Stream;
         if (selected == Stream) seenCapture_ = s.lastCapture.revision;
     }
-#ifdef ASTRO_WITH_ZWO
     if (viewZwo_) {
         bindNorthCamera(mailbox_, config_);
         zwoNorthWorkspace();
         return;
     }
-#endif
     if (viewStack_) {
         displayedFps_.reset();
         const auto available = ImGui::GetContentRegionAvail();

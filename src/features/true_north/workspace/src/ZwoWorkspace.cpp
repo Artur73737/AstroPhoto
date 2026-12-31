@@ -5,7 +5,6 @@
 #include <wrl/client.h>
 #include <GL/gl.h>
 #include <astro/features/true_north/workspace/ZwoWorkspace.hpp>
-#include <astro/cameras/zwo/sdk/ZwoCamera.hpp>
 #include <astro/features/true_north/astronomy/TrueNorth.hpp>
 #include <astro/stacking/astrometry/PlateSolve.hpp>
 #include <astro/stacking/model/StackMath.hpp>
@@ -20,18 +19,52 @@
 #include <deque>
 #include <functional>
 #include <future>
-#include <fstream>
-#include <map>
 #include <sstream>
 #include <chrono>
 #include <atomic>
 #include <algorithm>
 #include <iomanip>
+#include <cstdio>
 #include <ctime>
 #include <cmath>
 #include <cwctype>
 #include <nlohmann/json.hpp>
 namespace astro::ui {
+double SolveOptics::fieldHeight() const {
+    if (!(focalMm > 0 && focalMm <= 100000)) throw std::invalid_argument("Enter effective focal length in mm.");
+    if (!(apertureMm > 0 && apertureMm <= 20000)) throw std::invalid_argument("Enter clear aperture diameter in mm.");
+    if (!(pixelUm > 0 && pixelUm <= 100)) throw std::invalid_argument("Enter native pixel size in micrometres.");
+    if (width < 2 || height < 2 || width > 100000 || height > 100000 || bin < 1 || bin > 64)
+        throw std::invalid_argument("Check image resolution and vertical binning.");
+    if (sensorWidth < width || sensorHeight < height * bin || sensorWidth > 100000 || sensorHeight > 100000)
+        throw std::invalid_argument("Enter native sensor resolution covering the saved image and binning.");
+    return 360. / std::acos(-1.) * std::atan(height * pixelUm * bin / (2000. * focalMm));
+}
+
+void SolveOptics::readFrame(const std::filesystem::path& file) {
+    sensorWidth = sensorHeight = width = height = 0;
+    bin = 1;
+    pixelUm = 0;
+    if (!fits::isFits(file)) return;
+    const auto header = fits::readMetadata(file);
+    auto number = [&](const char* key) {
+        if (!header.contains(key)) return 0.;
+        try {
+            const double n = std::stod(header.at(key));
+            if (n > 0 && n <= 100000) return n;
+        } catch (const std::exception&) {}
+        return 0.;
+    };
+    width = int(number("NAXIS1"));
+    height = int(number("NAXIS2"));
+    sensorWidth = int(number("SENSORW"));
+    sensorHeight = int(number("SENSORH"));
+    if (auto value = number("YBINNING")) bin = int(value);
+    if (auto value = number("YPIXSZ"); value && bin > 0) pixelUm = value / bin;
+    if (auto value = number("FOCALLEN")) focalMm = value;
+    if (auto value = number("APTDIA")) apertureMm = value;
+}
+
 void loadDemo(int);
 namespace {
 void drawPoleGuidance(ImDrawList& draw, ImVec2 pos, ImVec2 image, const north::PoleCorrection& delta,
@@ -69,72 +102,8 @@ void drawPoleGuidance(ImDrawList& draw, ImVec2 pos, ImVec2 image, const north::P
                  IM_COL32(245, 240, 248, 255), status);
     draw.PopClipRect();
 }
-struct State {
-    std::shared_ptr<zwo::Frame> frame;
-    std::uint64_t revision{};
-    bool connected{}, live{};
-};
-std::shared_ptr<zwo::Frame> readFitsPreview(const std::filesystem::path& file) {
-    if (!fits::isFits(file)) {
-        auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        struct Com {
-            HRESULT hr;
-            ~Com() {
-                if (SUCCEEDED(hr)) CoUninitialize();
-            }
-        } com{hr};
-        auto image = decodePreview(file);
-        auto frame = std::make_shared<zwo::Frame>();
-        frame->width = image.width;
-        frame->height = image.height;
-        frame->format = 1;
-        frame->bytes.resize(std::size_t(image.width) * image.height * 3);
-        for (std::size_t i = 0; i < frame->bytes.size() / 3; ++i)
-            for (int c = 0; c < 3; ++c)
-                frame->bytes[i * 3 + c] = image.rgba[i * 4 + 2 - c];
-        return frame;
-    }
-    std::ifstream input(file, std::ios::binary);
-    if (!input) throw std::runtime_error("Cannot load FITS preview");
-    std::map<std::string, double> header;
-    std::size_t cards = 0;
-    for (;;) {
-        char card[81]{};
-        if (!input.read(card, 80)) throw std::runtime_error("Truncated FITS preview");
-        ++cards;
-        std::string text(card, 80);
-        auto key = text.substr(0, 8);
-        key.erase(key.find_last_not_of(' ') + 1);
-        if (key == "END") break;
-        if (text[8] == '=') try {
-                header[key] = std::stod(text.substr(10));
-            } catch (...) {
-            }
-        if (cards > 8192) throw std::runtime_error("FITS header exceeds limit");
-    }
-    if (header.at("BITPIX") != 16) return {};
-    int width = int(header.at("NAXIS1")), height = int(header.at("NAXIS2"));
-    if (width < 1 || height < 1 || std::uint64_t(width) * height > 100000000)
-        throw std::runtime_error("FITS preview exceeds limit");
-    input.seekg((cards * 80 + 2879) / 2880 * 2880);
-    auto frame = std::make_shared<zwo::Frame>();
-    frame->width = width;
-    frame->height = height;
-    frame->format = 2;
-    frame->bytes.resize(std::size_t(width) * height * 2);
-    double zero = header.contains("BZERO") ? header.at("BZERO") : 0,
-           scale = header.contains("BSCALE") ? header.at("BSCALE") : 1;
-    for (std::size_t i = 0; i < frame->bytes.size(); i += 2) {
-        unsigned char b[2];
-        if (!input.read(reinterpret_cast<char*>(b), 2)) throw std::runtime_error("Truncated FITS pixels");
-        double physical = short((unsigned(b[0]) << 8) | b[1]) * scale + zero;
-        auto value = static_cast<unsigned short>(std::clamp(physical, 0., 65535.));
-        auto sample = i / 2;
-        auto destination = (std::size_t(height - 1 - int(sample / width)) * width + sample % width) * 2;
-        frame->bytes[destination] = value & 255;
-        frame->bytes[destination + 1] = value >> 8;
-    }
-    return frame;
+std::shared_ptr<PreviewPixels> readPlatePreview(const std::filesystem::path& file) {
+    return std::make_shared<PreviewPixels>(decodePlatePreview(file));
 }
 std::string utcText(std::chrono::system_clock::time_point time) {
     const auto seconds = std::chrono::floor<std::chrono::seconds>(time);
@@ -206,10 +175,41 @@ bool windowsSite(double& latitude, double& longitude, double& altitude) {
     return true;
 }
 struct Workspace {
+    std::optional<SetupProfile> profile;
+    void useProfile() {
+        if (!profile) return;
+        latitude=profile->latitude;
+        longitude=profile->longitude;
+        height=profile->elevation;
+        siteAttempted=true;
+        siteFromWindows=false;
+        optics=profile->optics;
+        opticsSource.clear();
+        fov=optics.fieldHeight();
+    }
+    SolveOptics optics;
+    std::string opticsSource;
+    bool useOptics{};
+    bool northFailed{};
+    void refreshOptics() {
+        if (opticsSource == source) return;
+        opticsSource = source;
+        try {
+            if (!profile) optics.readFrame(astro::pathFromUtf8(source));
+            else {
+                SolveOptics frame;
+                frame.readFrame(astro::pathFromUtf8(source));
+                optics.width=frame.width ? frame.width : optics.sensorWidth;
+                optics.height=frame.height ? frame.height : optics.sensorHeight;
+                optics.bin=frame.bin;
+            }
+        }
+        catch (const std::exception&) { optics.width = optics.height = 0; }
+    }
     Mailbox* mailbox{};
     Config config;
     std::uint64_t captureCommand{}, captureRevision{};
-    const zwo::Frame* demoImageUploaded{};
+    const PreviewPixels* demoImageUploaded{};
     GLuint texture{};
     std::uint64_t revision{};
     int tw{}, th{};
@@ -227,6 +227,10 @@ struct Workspace {
         if (solving.valid()) solving.wait();
     }
     bool pendingNorthSolve{}, solveAfterCapture{}, captureStarted{}, solveAttempted{};
+    bool mountCapture{}, mountCancelled{};
+    double mountFov{};
+    std::optional<std::chrono::system_clock::time_point> mountMidpoint;
+    std::optional<north::Sky> mountTarget;
     void capture(bool solveAfter, bool review = false);
     void finishWork();
     void pollCapture();
@@ -240,12 +244,12 @@ struct Workspace {
     std::chrono::steady_clock::time_point solveStarted;
     int demoDegrees{};
     std::string reportJson;
-    std::shared_ptr<zwo::Frame> loadedFrame;
+    std::shared_ptr<PreviewPixels> loadedFrame;
     std::optional<north::Result> result;
     bool reviewAfterCapture{}, openReview{}, reviewAwaiting{}, reviewingCapture{}, modalChecked{};
     bool automaticUtc{}, siteAttempted{}, siteFromWindows{};
-    std::future<std::shared_ptr<zwo::Frame>> previewJob;
-    std::shared_ptr<zwo::Frame> solvedPreview;
+    std::future<std::shared_ptr<PreviewPixels>> previewJob;
+    std::shared_ptr<PreviewPixels> solvedPreview;
     std::string modalStatus;
     north::Observation observation(const std::string& epoch) const {
         north::Observation o;
@@ -297,8 +301,11 @@ struct Workspace {
     }
     void solve() {
         auto& w = *this;
+        if (!w.mountCapture) w.mountTarget.reset();
+        const bool plateOnly = w.mountCapture || w.plateOnly;
         w.solveAttempted = true;
-        w.guided = !w.plateOnly && w.parallelAxis;
+        w.northFailed = false;
+        w.guided = !plateOnly && w.parallelAxis;
         if (!w.rechecking) {
             w.measurement = 0;
             w.previousError.reset();
@@ -308,11 +315,11 @@ struct Workspace {
         w.solvedPole.reset();
         w.solvedWcs.reset();
         w.reportJson.clear();
-        if (!w.plateOnly && !w.metadataVerified) {
+        if (!plateOnly && !w.metadataVerified) {
             w.message = "Verify site coordinates and exposure-midpoint UTC for this image";
             return;
         }
-        if (!w.plateOnly && !w.originalGeometry) {
+        if (!plateOnly && !w.originalGeometry) {
             w.message = "Confirm original image geometry before compass analysis";
             return;
         }
@@ -321,15 +328,17 @@ struct Workspace {
         north::Observation o;
         const bool hasEpoch = !w.utcText.empty();
         try {
-            if (!w.plateOnly) w.check();
+            if (!plateOnly) w.check();
             o = w.observation(w.utcText);
-            if (!w.plateOnly) north::validate({1, 1, 0, 0, {-.001, 0, 0, .001}, 2, 2}, o);
+            if (!plateOnly) north::validate({1, 1, 0, 0, {-.001, 0, 0, .001}, 2, 2}, o);
         } catch (const std::exception& e) {
             w.message = e.what();
             return;
         }
-        auto fov = w.fov;
-        const bool plateOnly = w.plateOnly;
+        const auto setup = w.optics;
+        const bool forMount = w.mountCapture;
+        const bool verifySize = !w.mountCapture && w.useOptics;
+        const auto fov = w.mountCapture ? w.mountFov : w.fov;
         const bool polarFirst = !plateOnly || (hasEpoch && !w.automaticUtc);
         w.solvedPole.reset();
         w.solveStarted = std::chrono::steady_clock::now();
@@ -343,9 +352,13 @@ struct Workspace {
         w.reportJson.clear();
         w.solvedPreview.reset();
         w.solving = std::async(std::launch::async, [=, &w]() {
+            bool northStage = false;
             try {
                 std::filesystem::path image = astro::pathFromUtf8(source);
-                w.solvedPreview = readFitsPreview(image);
+                w.solvedPreview = readPlatePreview(image);
+                if (verifySize && (setup.width != w.solvedPreview->width || setup.height != w.solvedPreview->height))
+                    throw std::runtime_error("Resolution mismatch. Use the actual image dimensions: " +
+                        std::to_string(w.solvedPreview->width) + " x " + std::to_string(w.solvedPreview->height));
                 StackOptions options;
                 options.solverExecutable = solver;
                 options.solverDatabase = catalog;
@@ -384,6 +397,14 @@ struct Workspace {
                 }
                 auto solved = polarFirst ? north::solvePolarField(image, options, stopped, status)
                                          : stacking::solvePlate(image, options, stopped, status);
+                if (!solved.solved && forMount && !stopped()) {
+                    // Field height is a search hint. ASTAP can recover from a moderate
+                    // mismatch by searching scales, then the mount checks measured FOV.
+                    auto blind = options;
+                    blind.solverFov = 0;
+                    auto retry = stacking::solvePlate(image, blind, stopped, status);
+                    if (retry.solved) solved = std::move(retry);
+                }
                 if (!solved.solved && !stopped()) {
                     auto fallback = polarFirst ? stacking::solvePlate(image, options, stopped, status)
                                                : north::solvePolarField(image, options, stopped, status);
@@ -432,6 +453,7 @@ struct Workspace {
                     text << "Centre RA " << centre.ra << "°, Dec " << centre.dec << "°.";
                     return text.str();
                 }
+                northStage = true;
                 auto r = north::calculate(wc, o);
                 w.solvedPole = r.pole;
                 w.result = r;
@@ -463,45 +485,24 @@ struct Workspace {
                     text << "\nNorth horizon (FITS pixels): " << r.northHorizon->x << ", " << r.northHorizon->y;
                 return text.str();
             } catch (const std::exception& e) {
-                w.solvedWcs.reset();
+                if (!northStage) w.solvedWcs.reset();
                 w.solvedPole.reset();
                 w.result.reset();
-                return std::string(e.what());
+                return northStage ? std::string("Plate solved. True North failed: ") + e.what() : std::string(e.what());
             }
         });
     }
-    void upload(const State& s) {
-        if (!s.frame || s.revision == revision) return;
-        auto& f = *s.frame;
-        int bpp = f.format == 2 ? 2 : f.format == 1 ? 3 : 1;
-        if (f.bytes.size() != std::size_t(f.width) * f.height * bpp) return;
-        double scale = std::min(1., 1600. / std::max(f.width, f.height));
-        tw = std::max(1, int(f.width * scale));
-        th = std::max(1, int(f.height * scale));
+    void upload(const PreviewPixels& image) {
+        const auto scale = std::min(1., 1600. / std::max(image.width, image.height));
+        tw = std::max(1, int(image.width * scale));
+        th = std::max(1, int(image.height * scale));
         std::vector<unsigned char> rgb(std::size_t(tw) * th * 3);
-        double black = 0, white = 65535;
-        if (bpp == 2) {
-            std::vector<unsigned short> samples;
-            for (std::size_t i = 0; i + 1 < f.bytes.size();
-                 i += std::max(std::size_t(2), (f.bytes.size() / 32768) & ~std::size_t(1)))
-                samples.push_back(static_cast<unsigned short>(f.bytes[i] | (unsigned(f.bytes[i + 1]) << 8)));
-            std::sort(samples.begin(), samples.end());
-            if (!samples.empty()) {
-                black = samples[samples.size() / 100];
-                white = std::max(black + 1., double(samples[samples.size() * 999 / 1000]));
-            }
-        }
         for (int y = 0; y < th; ++y)
             for (int x = 0; x < tw; ++x) {
-                auto p = (std::size_t(y * f.height / th) * f.width + x * f.width / tw) * bpp;
-                for (int c = 0; c < 3; ++c)
-                    rgb[(std::size_t(y) * tw + x) * 3 + c] =
-                        bpp == 2
-                            ? static_cast<unsigned char>(std::clamp(
-                                  ((f.bytes[p] | (unsigned(f.bytes[p + 1]) << 8)) - black) / (white - black) * 255., 0.,
-                                  255.))
-                        : bpp == 3 ? f.bytes[p + 2 - c]
-                                   : f.bytes[p];
+                const auto row = std::size_t(y) * image.height / th;
+                const auto column = std::size_t(x) * image.width / tw;
+                const auto src = (row * image.width + column) * 4;
+                std::copy_n(image.rgba.data() + src, 3, rgb.data() + (std::size_t(y) * tw + x) * 3);
             }
         if (!texture) glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D, texture);
@@ -509,10 +510,47 @@ struct Workspace {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, tw, th, 0, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
-        revision = s.revision;
     }
 };
 }  // namespace
+PreviewPixels decodePlatePreview(const std::filesystem::path& file) {
+    // Decode the CFA in sensor row order. The WCS overlay uses a bottom-left
+    // FITS origin, so reverse complete colour rows only after demosaicing.
+    auto image = decodePreview(file);
+    if (fits::isFits(file)) {
+        const auto stride = std::size_t(image.width) * 4;
+        for (int y = 0; y < image.height / 2; ++y) {
+            auto top = image.rgba.data() + y * stride;
+            auto bottom = image.rgba.data() + (image.height - 1 - y) * stride;
+            std::swap_ranges(top, top + stride, bottom);
+        }
+    }
+    return image;
+}
+
+bool exposureUtcPicker(std::string& value, bool& automatic, bool english) {
+    const char* button = english ? "Use PC UTC" : "Usa UTC del PC";
+    const auto width = ImGui::CalcTextSize(button).x + 2 * ImGui::GetStyle().FramePadding.x;
+    const auto remaining = ImGui::GetContentRegionAvail().x - width - ImGui::GetStyle().ItemSpacing.x;
+    const bool inlineButton = remaining >= ImGui::CalcTextSize("2026-12-26T00:00:00.000Z").x + 16;
+    ImGui::TextUnformatted(english ? "Exposure midpoint UTC" : "UTC a metà esposizione");
+    ImGui::SetNextItemWidth(inlineButton ? remaining : -1.f);
+    bool changed = ImGui::InputText("##exposureUtc", &value);
+    if (inlineButton) ImGui::SameLine();
+    if (ImGui::Button(button)) {
+        const auto now = utcText(std::chrono::system_clock::now());
+        if (!now.empty()) {
+            value = now;
+            changed = true;
+        }
+    }
+    if (changed) automatic = false;
+    if (!automatic)
+        ImGui::TextWrapped("%s", english ? "PC UTC is the current time. For older photos use the exposure midpoint."
+                                        : "Il PC inserisce l'ora attuale. Per foto precedenti usa l'ora a metà esposizione.");
+    return changed;
+}
+
 Workspace& workspace() {
     static Workspace w;
     return w;
@@ -554,9 +592,42 @@ void loadDemo(int n) {
     w.plateOnly = true;
     w.demoDegrees = n;
     w.utcText = "2026-11-22T00:00:00Z";  // Declared projection epoch only, never claimed as exposure metadata.
+    w.useOptics = false;
     w.fov = 0;
     w.contract = w.rigid = w.originalGeometry = w.metadataVerified = false;
     w.message = "User-supplied planetarium screenshot: fresh solve required; geographic compass disabled";
+}
+
+bool mountCameraBusy() {
+    const auto& w = workspace();
+    if (!w.mailbox) return false;
+    const auto s = w.mailbox->snapshot();
+    return s.recording.active || s.recording.finishing || s.stack.active || s.autofocus.active() ||
+        s.pointAutofocus.active() || (s.progress.state != SequenceState::Idle && s.progress.state != SequenceState::Error);
+}
+bool setupLocked() {
+    const auto& w=workspace();
+    return w.solving.valid() || w.pendingNorthSolve || w.mountCapture || w.reviewAwaiting || w.openReview;
+}
+std::optional<SetupProfile> activeSetup() { return workspace().profile; }
+void applySetup(const std::optional<SetupProfile>& profile) {
+    auto& w=workspace();
+    if (setupLocked()) throw std::logic_error("Plate solve in progress");
+    if (profile) profile->optics.fieldHeight();
+    w.profile=profile;
+    w.useOptics=false;
+    w.modalChecked=w.metadataVerified=w.rechecking=false;
+    w.contract=w.rigid=w.originalGeometry=w.parallelAxis=false;
+    w.previousError.reset();
+    w.guided=false;
+    w.result.reset();
+    w.opticsSource.clear();
+    if (profile) w.useProfile();
+    else {
+        w.siteAttempted=w.siteFromWindows=false;
+        w.latitude=41.9028; w.longitude=12.4964; w.height=w.fov=0;
+        w.optics={};
+    }
 }
 
 void bindNorthCamera(Mailbox& mailbox, const Config& config) {
@@ -572,8 +643,9 @@ void Workspace::capture(bool solveAfter, bool review) {
         message = "Connect a camera first";
         return;
     }
+    if (!mountCapture) mountTarget.reset();
     const bool asi = snapshot.cameraModule.id == "zwo_asi";
-    if (solveAfter && !plateOnly && (!contract || !rigid || !originalGeometry || !metadataVerified)) {
+    if (solveAfter && !plateOnly && !mountCapture && (!contract || !rigid || !originalGeometry || !metadataVerified)) {
         message = "Verify physical section 3.6 and observer metadata first";
         return;
     }
@@ -583,6 +655,7 @@ void Workspace::capture(bool solveAfter, bool review) {
     command.config.singleCapture.count = 1;
     command.config.singleCapture.scientificRaw = asi;
     command.config.singleCapture.type = FrameType::Light;
+    if (mountCapture) command.config.saveDestination = SaveDestination::PcOnly;
     if (asi) {
         command.config.saveDestination = SaveDestination::PcOnly;
         command.config.singleCapture.bulb = false;
@@ -599,7 +672,7 @@ void Workspace::capture(bool solveAfter, bool review) {
     reviewAfterCapture = review;
     utcText.clear();
     automaticUtc = false;
-    solveAttempted = solveAfter && plateOnly;
+    solveAttempted = solveAfter && (plateOnly || mountCapture);
     pendingNorthSolve = true;
     captureStarted = false;
     demoMode = false;
@@ -618,25 +691,44 @@ void Workspace::pollCapture() {
     if (response && response->finished && !response->error.empty()) {
         pendingNorthSolve = false;
         message = response->error;
-    } else if (snapshot.lastCapture.revision > captureRevision && !snapshot.lastCapture.files.empty()) {
+    } else if (snapshot.lastCapture.revision > captureRevision && !snapshot.lastCapture.files.empty() &&
+               (!mountCapture || snapshot.lastCapture.commandId == captureCommand)) {
         pendingNorthSolve = false;
+        if (mountCapture) {
+            if (mountCancelled) return;
+            mountMidpoint = snapshot.lastCapture.exposureMidpoint;
+            if (!mountMidpoint) {
+                message = "Camera did not report the exposure midpoint";
+                return;
+            }
+        }
         const auto& file = snapshot.lastCapture.files.front();
         const auto utf8 = file.u8string();
         source.assign(utf8.begin(), utf8.end());
         try {
+            if (!mountCapture && rechecking && useOptics && fits::isFits(file)) {
+                SolveOptics actual;
+                actual.readFrame(file);
+                if (actual.width != optics.width || actual.height != optics.height || actual.bin != optics.bin ||
+                    (actual.pixelUm > 0 && std::abs(actual.pixelUm - optics.pixelUm) > .001)) {
+                    openReview = reviewAwaiting = true;
+                    solveAfterCapture = false;
+                    reviewAfterCapture = true;
+                }
+            }
             utcText = imageUtc(file);
             if (utcText.empty() && snapshot.lastCapture.exposureMidpoint) {
                 utcText = astro::ui::utcText(*snapshot.lastCapture.exposureMidpoint);
                 timeSigma = std::max(1., timeSigma);
             }
             automaticUtc = !utcText.empty();
-            if (solveAfterCapture && !plateOnly && utcText.empty()) {
+            if (solveAfterCapture && !plateOnly && !mountCapture && utcText.empty()) {
                 openReview = reviewAwaiting = true;
                 message = "Enter the new exposure midpoint to recheck.";
             } else if (solveAfterCapture) {
                 solve();
             } else {
-                previewJob = std::async(std::launch::async, [file] { return readFitsPreview(file); });
+                previewJob = std::async(std::launch::async, [file] { return readPlatePreview(file); });
                 openReview = reviewAfterCapture;
                 reviewAwaiting = reviewAfterCapture;
                 message = reviewAfterCapture ? "Photograph captured. Review solve options." : "Photograph captured";
@@ -645,6 +737,8 @@ void Workspace::pollCapture() {
             message = e.what();
         }
     } else if (!snapshot.connected ||
+               (mountCapture && snapshot.progress.commandId == captureCommand &&
+                (snapshot.progress.state == SequenceState::Error || snapshot.progress.state == SequenceState::Idle)) ||
                (response && response->finished &&
                 (snapshot.progress.state == SequenceState::Error ||
                  (captureStarted && snapshot.progress.state == SequenceState::Idle)))) {
@@ -667,6 +761,7 @@ void Workspace::finishWork() {
     }
     if (solving.valid() && solving.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         message = solving.get();
+        northFailed = solvedWcs.has_value() && reportJson.empty();
         if (result) ++measurement;
         if (!solvedPreview) {
             loadedFrame.reset();
@@ -685,58 +780,120 @@ void updateNorthCapture() {
     w.pollCapture();
 }
 
+void checkMountPlateCapture(double fovHeight) {
+    auto& w = workspace();
+    if (!w.mailbox) throw std::logic_error("Camera workspace unavailable");
+    const auto camera = w.mailbox->snapshot();
+    if (!camera.connected) throw std::logic_error("Connect a camera first");
+    if (w.mountCapture || w.solving.valid() || w.pendingNorthSolve || w.reviewAwaiting || w.openReview ||
+        (camera.progress.state != SequenceState::Idle && camera.progress.state != SequenceState::Error))
+        throw std::logic_error("Finish the current capture or solve first");
+    if (!(fovHeight > 0 && fovHeight < 90)) throw std::invalid_argument("Enter the vertical camera FOV in degrees");
+    if (!std::filesystem::is_regular_file(astro::pathFromUtf8(w.solver)))
+        throw std::logic_error("Configure the ASTAP executable in Plate solve");
+    if (!w.catalog.empty() && !std::filesystem::is_directory(astro::pathFromUtf8(w.catalog)))
+        throw std::logic_error("Configure the ASTAP catalog in Plate solve");
+}
+
+double mountPlateOpticalFieldHeight() {
+    const auto& w = workspace();
+    if (w.profile) {
+        auto optics = w.profile->optics;
+        if (w.mailbox) {
+            const auto snapshot = w.mailbox->snapshot();
+            if (snapshot.connected && snapshot.capture) {
+                const auto& camera = *snapshot.capture;
+                if ((camera.sensorWidth && camera.sensorWidth != optics.sensorWidth) ||
+                    (camera.sensorHeight && camera.sensorHeight != optics.sensorHeight))
+                    throw std::invalid_argument("Setup: sensor resolution differs from connected camera");
+                optics.width = camera.value.width;
+                optics.height = camera.value.height;
+                optics.bin = camera.value.bin;
+            }
+        }
+        return optics.fieldHeight();
+    }
+    if (w.useOptics) return w.optics.fieldHeight();
+    throw std::invalid_argument("Enter the vertical camera FOV or configure optics in Plate solve");
+}
+
+void beginMountPlateCapture(double fovHeight, double targetRa, double targetDec) {
+    checkMountPlateCapture(fovHeight);
+    auto& w = workspace();
+    w.mountCapture = true;
+    w.mountCancelled = false;
+    w.mountFov = fovHeight;
+    w.mountTarget = north::Sky{targetRa,targetDec};
+    w.mountMidpoint.reset();
+    try {
+        w.capture(true);
+        if (!w.pendingNorthSolve) throw std::runtime_error(w.message);
+    } catch (...) {
+        w.mountCapture = false;
+        throw;
+    }
+}
+
+std::optional<MountPlateFix> takeMountPlateFix() {
+    auto& w = workspace();
+    if (!w.mountCapture || w.pendingNorthSolve || w.solving.valid()) return {};
+    w.mountCapture = false;
+    if (w.mountCancelled) throw std::runtime_error("Mount plate solve cancelled");
+    if (!w.mountMidpoint || w.reportJson.empty() || !w.solvedWcs)
+        throw std::runtime_error(w.message.empty() ? "Mount plate solve failed" : w.message);
+    const auto& wc = *w.solvedWcs;
+    const auto centre = north::skyAt(wc,{(wc.width+1)*.5,(wc.height+1)*.5});
+    const auto fov = north::fieldOfView(wc);
+    return MountPlateFix{centre.ra,centre.dec,fov[0],fov[1],*w.mountMidpoint};
+}
+
+void cancelMountPlateCapture() {
+    auto& w = workspace();
+    if (!w.mountCapture) return;
+    w.mountCancelled = true;
+    w.cancel->store(true);
+}
+
 void zwoNorthWorkspace() {
     auto& w = workspace();
-    State s;
-    Snapshot snapshot;
-    if (w.mailbox) {
-        snapshot = w.mailbox->snapshot();
-        s.connected = snapshot.connected && snapshot.cameraModule.id == "zwo_asi";
-        s.live = snapshot.liveView;
-        if (s.connected && !snapshot.frame.jpeg.empty() && snapshot.frame.revision != w.revision) {
-            auto pixels = decodeImage(snapshot.frame.jpeg);
-            s.frame = std::make_shared<zwo::Frame>();
-            s.frame->width = pixels.width;
-            s.frame->height = pixels.height;
-            s.frame->format = 1;
-            s.frame->bytes.resize(std::size_t(pixels.width) * pixels.height * 3);
-            for (std::size_t i = 0; i < s.frame->bytes.size() / 3; ++i)
-                for (int c = 0; c < 3; ++c)
-                    s.frame->bytes[i * 3 + c] = pixels.rgba[i * 4 + 2 - c];
-            s.revision = snapshot.frame.revision;
-        }
-    }
+    const auto snapshot = w.mailbox ? w.mailbox->snapshot() : Snapshot{};
     w.finishWork();
     if (w.loadedFrame) {
-        State shown = s;
-        shown.frame = w.loadedFrame;
-        shown.revision = 1000000 + w.revision + 1;
         if (w.demoImageUploaded != w.loadedFrame.get()) {
-            w.upload(shown);
+            w.upload(*w.loadedFrame);
             w.demoImageUploaded = w.loadedFrame.get();
         }
-    } else if (w.solving.valid() || !w.loadedFrame)
-        w.upload(s);
+    } else if (snapshot.connected && snapshot.cameraModule.id == "zwo_asi" && !snapshot.frame.jpeg.empty() &&
+               (w.demoImageUploaded || snapshot.frame.revision != w.revision)) {
+        w.upload(decodeImage(snapshot.frame.jpeg));
+        w.revision = snapshot.frame.revision;
+        w.demoImageUploaded = nullptr;
+    }
     const bool busy = w.solving.valid() || w.pendingNorthSolve;
 
-    ImGui::TextWrapped(
-        "True North: red marks the north horizon. Purple marks the celestial pole. Mount guidance requires a camera parallel to the polar axis.");
+    // Keep the image and controls anchored even when status messages wrap.
+    const float statusHeight = ImGui::GetFrameHeight() + ImGui::GetTextLineHeightWithSpacing();
+    ImGui::BeginChild("Solve status", {0, statusHeight});
     if (busy) {
-        {
-            std::lock_guard lock(w.progressMutex);
-            ImGui::TextWrapped("%s", w.progress.c_str());
-        }
-        ImGui::Text("Elapsed %.1f s",
-                    std::chrono::duration<double>(std::chrono::steady_clock::now() - w.solveStarted).count());
+        char elapsed[48];
+        std::snprintf(elapsed, sizeof(elapsed), "Elapsed %.1f s",
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - w.solveStarted).count());
         if (w.solving.valid()) {
-            ImGui::SameLine();
             if (ImGui::Button("Cancel solve")) w.cancel->store(true);
+            ImGui::SameLine();
         }
         const float pulse = static_cast<float>(std::fmod(ImGui::GetTime(), 1.5) / 1.5);
-        ImGui::ProgressBar(-pulse - .01f, {-1, 0}, "");
-    } else if (!w.message.empty())
-        ImGui::TextWrapped("%s%s", w.reportJson.empty() && w.solveAttempted ? "Plate solve failed: " : "",
+        ImGui::ProgressBar(-pulse - .01f, {-1, 0}, elapsed);
+        std::lock_guard lock(w.progressMutex);
+        ImGui::TextWrapped("%s", w.progress.c_str());
+    } else if (!w.message.empty()) {
+        ImGui::TextWrapped("%s%s", w.reportJson.empty() && w.solveAttempted && !w.northFailed ? "Plate solve failed: " : "",
                            w.message.c_str());
+    } else {
+        ImGui::TextWrapped("True North: red marks the north horizon. Purple marks the celestial pole. "
+                           "Mount guidance requires a camera parallel to the polar axis.");
+    }
+    ImGui::EndChild();
     const float unit = ImGui::GetFontSize();
     const bool narrow = ImGui::GetContentRegionAvail().x < unit * 65;
     const auto room = ImGui::GetContentRegionAvail();
@@ -789,10 +946,13 @@ void zwoNorthWorkspace() {
                     draw->AddText({end.x + 4, end.y + 4}, color, label);
                 };
                 draw->AddCircle(centre, 8, color, 24, 2);
+                if (w.mountTarget)
+                    mark(north::pixelAt(wc, *w.mountTarget), "GoTo target", IM_COL32(255, 75, 186, 255));
                 direction({sky.ra, std::min(89.99999, sky.dec + .001)}, "N (celestial)");
                 direction({sky.ra + .001, sky.dec}, "E");
                 char line[128];
                 std::snprintf(line, sizeof(line), "PLATE SOLVED   RA %.5f deg   Dec %+.5f deg", sky.ra, sky.dec);
+                if (w.northFailed) std::snprintf(line, sizeof(line), "PLATE SOLVED   /   TRUE NORTH FAILED");
                 const auto textSize = ImGui::CalcTextSize(line);
                 draw->AddRectFilled({pos.x + 6, pos.y + 6}, {pos.x + textSize.x + 22, pos.y + textSize.y + 18},
                                     IM_COL32(0, 0, 0, 220), 4);
@@ -881,6 +1041,7 @@ void zwoNorthWorkspace() {
     ImGui::EndDisabled();
     ImGui::BeginDisabled(busy);
     auto openOptions = [&](bool captured) {
+        if (!w.rechecking) w.useProfile();
         w.reviewingCapture = captured;
         w.modalChecked = false;
         w.modalStatus.clear();
@@ -930,6 +1091,7 @@ void zwoNorthWorkspace() {
         const auto footer = ImGui::GetFrameHeightWithSpacing() * 3;
         ImGui::BeginChild("Options", {0, -footer});
         ImGui::PushItemWidth(-unit * 19);
+        if (w.profile) ImGui::Text("Setup   %s", w.profile->name.c_str());
         bool edited = ImGui::Checkbox("Plate solve only", &w.plateOnly);
         if (edited && !w.plateOnly && !w.siteAttempted) {
             w.siteAttempted = true;
@@ -964,13 +1126,43 @@ void zwoNorthWorkspace() {
         }
         edited |= ImGui::InputText("ASTAP executable", &w.solver);
         edited |= ImGui::InputText("ASTAP catalog", &w.catalog);
-        edited |= ImGui::InputDouble("Field height (0 = auto)", &w.fov);
+        w.refreshOptics();
+        ImGui::SeparatorText("Telescope and sensor (required)");
+        auto& optics = w.optics;
+        edited |= ImGui::InputDouble("Effective focal length (mm)", &optics.focalMm, 0, 0, "%.2f");
+        edited |= ImGui::InputDouble("Aperture diameter (mm)", &optics.apertureMm, 0, 0, "%.2f");
+        edited |= ImGui::InputDouble("Native pixel size (um)", &optics.pixelUm, 0, 0, "%.3f");
+        int sensorSize[]{optics.sensorWidth, optics.sensorHeight};
+        if (ImGui::InputInt2("Native sensor W / H (px)", sensorSize)) {
+            optics.sensorWidth = sensorSize[0];
+            optics.sensorHeight = sensorSize[1];
+            edited = true;
+        }
+        int frameSize[]{optics.width, optics.height};
+        if (ImGui::InputInt2("Image width / height (px)", frameSize)) {
+            optics.width = frameSize[0];
+            optics.height = frameSize[1];
+            edited = true;
+        }
+        if (ImGui::Button("Full frame (1x1)")) {
+            optics.width = optics.sensorWidth;
+            optics.height = optics.sensorHeight;
+            optics.bin = 1;
+            edited = true;
+        }
+        edited |= ImGui::InputInt("Vertical binning", &optics.bin, 0, 0);
+        ImGui::TextWrapped("Include reducer or Barlow in focal length. Use saved resolution after ROI and binning.");
+        try {
+            const double degrees = optics.fieldHeight();
+            ImGui::Text("Field height %.4f deg   f/%.2f", degrees, optics.focalMm / optics.apertureMm);
+            if (degrees < 0.67)
+                ImGui::TextWrapped("Narrow field: check ASTAP catalog density (D20/D50/D80) and exposure.");
+        } catch (const std::invalid_argument&) {
+            ImGui::TextDisabled("Fill all fields, then press Check.");
+        }
         if (!w.plateOnly) {
             ImGui::SeparatorText("True North");
-            if (!w.automaticUtc) {
-                edited |= ImGui::InputText("Exposure midpoint UTC", &w.utcText);
-                ImGui::TextDisabled("Format: YYYY-MM-DDTHH:MM:SSZ");
-            }
+            edited |= exposureUtcPicker(w.utcText, w.automaticUtc, w.config.language == "en");
             if (ImGui::Button("Read Windows location")) {
                 edited = true;
                 w.siteAttempted = true;
@@ -1002,13 +1194,15 @@ void zwoNorthWorkspace() {
             }
             ImGui::TextWrapped("Level the camera and base, keep the rig fixed, and use an upright landscape image "
                                "with original geometry and no mirror or flip.");
-            edited |= ImGui::Checkbox("I verified the physical setup", &w.contract);
+            edited |= ImGui::Checkbox(w.config.language == "en"
+                ? "Base level and long sensor edge parallel to the ground"
+                : "Base in piano e lato lungo del sensore parallelo al suolo", &w.contract);
             edited |= ImGui::Checkbox("The camera and base stayed fixed", &w.rigid);
             edited |= ImGui::Checkbox("The image geometry is original", &w.originalGeometry);
             edited |= ImGui::Checkbox("The observer data match this exposure", &w.metadataVerified);
             edited |= ImGui::Checkbox("Camera parallel to polar axis (mount guidance)", &w.parallelAxis);
             if (w.parallelAxis)
-                ImGui::TextWrapped("Face north. Adjust the mount base in azimuth and altitude, keeping RA and Dec locked. Target error <= 0.3 deg.");
+                ImGui::TextWrapped("Face north. Keep the optical axis parallel to the polar axis, with the long sensor edge horizontal. Adjust the base in azimuth and altitude with RA and Dec locked. Target error <= 0.3 deg.");
         }
         ImGui::PopItemWidth();
         ImGui::EndChild();
@@ -1025,7 +1219,17 @@ void zwoNorthWorkspace() {
         }
         auto checkOptions = [&] {
             try {
+                w.fov = w.optics.fieldHeight();
                 w.check();
+                if (fits::isFits(astro::pathFromUtf8(w.source))) {
+                    SolveOptics actual;
+                    actual.readFrame(astro::pathFromUtf8(w.source));
+                    if (actual.width != w.optics.width || actual.height != w.optics.height)
+                        throw std::invalid_argument("Resolution must match the FITS image.");
+                    if (fits::readMetadata(astro::pathFromUtf8(w.source)).contains("YBINNING") &&
+                        actual.bin != w.optics.bin)
+                        throw std::invalid_argument("Binning must match the FITS image.");
+                }
                 w.modalChecked = true;
                 w.modalStatus = "Checks passed.";
             } catch (const std::exception& e) {
@@ -1040,6 +1244,7 @@ void zwoNorthWorkspace() {
             checkOptions();
             if (w.modalChecked) {
                 w.reviewAwaiting = false;
+                w.useOptics = true;
                 w.solve();
                 ImGui::CloseCurrentPopup();
             }
@@ -1065,6 +1270,7 @@ std::string zwoNorthControl(const std::string& request) {
     auto& w = workspace();
     w.finishWork();
     w.pollCapture();
+    if (w.mountCapture && action != "state") throw std::logic_error("Mount centering owns the plate solve");
     if (action == "capture_review") {
         w.capture(false, true);
     } else if (action == "capture_plate") {
@@ -1073,7 +1279,9 @@ std::string zwoNorthControl(const std::string& request) {
         const auto fov = p.value("fov", 0.);
         if (!(fov >= 0. && fov <= 180.)) throw std::invalid_argument("Invalid field of view");
         w.plateOnly = true;
-        w.fov = fov;
+        w.useOptics = false;
+        w.useProfile();
+        w.fov = fov > 0 || !w.profile ? fov : mountPlateOpticalFieldHeight();
         w.capture(true);
     } else if (action == "demo") {
         loadDemo(p.at("degrees"));
@@ -1081,7 +1289,9 @@ std::string zwoNorthControl(const std::string& request) {
     } else if (action == "solve") {
         if (w.solving.valid() || w.pendingNorthSolve) throw std::logic_error("True North is busy");
         w.rechecking = false;
+        w.useOptics = false;
         w.parallelAxis = false;
+        w.useProfile();
         if (p.contains("options")) {
             auto& o = p.at("options");
             if (!o.is_object()) throw std::invalid_argument("True North options must be an object");

@@ -5,8 +5,7 @@ eyebrow:
 headingStart: Less friction.
 headingAccent: More
 headingEnd: control.
-description: A practical toolset for your Canon EOS, with camera settings, image
-  feedback and capture planning together in one workspace.
+description: Control a Canon EOS or ZWO ASI camera, point an OnStep mount and check your framing from Windows or Android.
 items:
   - id: capture
     index: "01"
@@ -60,3 +59,18 @@ items:
       marks the celestial axis and shows signed horizontal and vertical corrections. A geographic
       bearing also requires verified site, exposure time and a physically level,
       rigid camera. Image solving cannot certify that physical setup.
+
+  - id: telescope
+    index: "08"
+    category: OnStep mount
+    title: Point the telescope from your phone.
+    description: Hold any of eight directions to move, release to stop and check tracking
+      on the controller. On Windows, drag the panel to a second monitor and search
+      the offline OpenNGC and HYG catalog by name or identifier.
+  - id: finder
+    index: "09"
+    category: Target centering
+    title: Keep the target in frame.
+    description: Save your site, optics and sensor in a setup profile. After GoTo,
+      Finder measures the offset in a new exposure and verifies each correction.
+      Enable Auto ASTAP to check again at your chosen interval and tolerance.

@@ -164,6 +164,15 @@ Json catalog() {
     add("plate_capture_solve", "Capture one camera image and start plate solving.",
         object({{"fov", range("number", 0, 180)}, {"review_on_pc", type("boolean")}}));
     add("true_north_state", "Read True North demo/solve status and numeric results; no camera actions.", empty);
+    add("telescope_control", "Read and operate the USB LX200 mount connected to AstroPhoto.",
+        object({{"action", enumeration({"state","ports","catalog","connect","disconnect","jog","hold","release","goto","finder","sync","tracking","setup","auto_center","level","finder_settings","stop"})},
+                {"minutes",range("integer",1,1440)},{"degrees",range("number",.001,5)},{"profile",type("integer")},{"enabled",type("boolean")},{"token",type("string")},{"begin",type("boolean")},
+                {"port",type("string")}, {"baud",range("integer",1200,2000000)},
+                {"direction",enumeration({"n","s","e","w","ne","nw","se","sw"})}, {"preset",range("integer",-1,9)},
+                {"ra",range("number",0,360)}, {"dec",range("number",-90,90)},
+                {"center",type("boolean")}, {"fov",range("number",0,89)}, {"name",type("string")},
+                {"query",type("string")}, {"offset",range("integer",0,200000)},
+                {"filter",enumeration({"all","deep","stars"})}},{"action"}),false);
     add("true_north_demo",
         "Load and solve a user-provided planetarium image. The legacy degrees argument is an image index, not FOV. "
         "Section 3.6 is not "
@@ -454,6 +463,7 @@ Json Protocol::invoke(const std::string& name, const Json& a) {
     if (name == "plate_capture_solve")
         return content(call("true_north", {{"action", a.value("review_on_pc", false) ? "capture_review" : "capture_plate"}, {"fov", a.value("fov", 0.)}}));
     if (name == "true_north_state") return content(call("true_north", {{"action", "state"}}));
+    if (name == "telescope_control") return content(call("telescope",a));
     if (name == "true_north_demo")
         return content(
             call("true_north", {{"action", "demo"}, {"degrees", a.at("degrees")}, {"run", a.value("run", true)}}));

@@ -31,7 +31,15 @@ TEST_F(ProtocolTest, NegotiatesVersionAndListsCompleteSchemas) {
     EXPECT_EQ((*r)["result"]["protocolVersion"], "2025-11-25");
     EXPECT_EQ((*r)["id"], "init");
     const auto tools = protocol.tools();
-    EXPECT_EQ(tools.size(), 34);
+    EXPECT_EQ(tools.size(), 35);
+    bool telescopeFound = false;
+    for (const auto& t : tools) {
+        if (t.at("name") != "telescope_control") continue;
+        telescopeFound = true;
+        EXPECT_EQ(t.at("annotations").at("readOnlyHint"), false);
+        EXPECT_EQ(t.at("inputSchema").at("required"), Json::array({"action"}));
+    }
+    EXPECT_TRUE(telescopeFound);
     EXPECT_EQ(calls, 0);
     for (const auto& t : tools) {
         EXPECT_TRUE(t.contains("inputSchema"));

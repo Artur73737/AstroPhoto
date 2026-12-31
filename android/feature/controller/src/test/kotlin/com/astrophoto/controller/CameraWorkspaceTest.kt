@@ -58,6 +58,31 @@ class CameraWorkspaceTest {
         compose.onNodeWithText("Photo opened").assertExists()
     }
 
+    @Test fun telescopeHoldSurvivesTelemetryAndReleasesOnce() {
+        val events = mutableListOf<String>()
+        val sample = mutableIntStateOf(0)
+        compose.setContent {
+            var held by remember { mutableStateOf<String?>(null) }
+            Column {
+                Text(sample.intValue.toString())
+                MountPad(true, held, press = { events.add(it); held = it; true },
+                    release = { events.add("stop-" + it); held = null },
+                    sync = { events.add("sync") }, pulse = { events.add("pulse") })
+            }
+        }
+        val north = compose.onNodeWithContentDescription("Freccia N")
+        north.performTouchInput { down(center) }
+        repeat(8) {
+            compose.runOnIdle { sample.intValue++ }
+            compose.mainClock.advanceTimeBy(260)
+            compose.runOnIdle { assertEquals(listOf("n"), events) }
+        }
+        north.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(listOf("n","stop-n"),events) }
+        compose.onNodeWithText("Sync").performClick()
+        compose.runOnIdle { assertEquals("sync",events.last()) }
+    }
+
     @Test fun modeTapSelectsAndCentersTheRequestedMode() {
         workspace()
         compose.onNodeWithText("Sequence").performClick()

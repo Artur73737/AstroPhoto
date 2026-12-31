@@ -13,6 +13,7 @@ struct Device {
     std::string name;
     std::vector<int> bins, formats;
     std::string bayer;
+    double pixelMicrons{};
 };
 struct Control {
     int id{};

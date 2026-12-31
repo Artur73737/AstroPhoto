@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <astro/ui/workspace/MainWindow.hpp>
+#include <astro/features/true_north/workspace/ZwoWorkspace.hpp>
 #include <astro/ui/version/BuildVersion.hpp>
 #include <astro/ui/widgets/forms/Widgets.hpp>
 #include <imgui_internal.h>
@@ -82,6 +83,7 @@ void applyTheme(bool light, bool night) {
         }
 }
 MainWindow::MainWindow(Mailbox& m, Config c, bool loaded) : mailbox_(m), config_(std::move(c)) {
+    setup_.restore();
     resetLayout_ = !loaded;
     if (ImGui::FindWindowSettingsByID(ImHashStr("###LiveStack"))) {
         ImGui::ClearWindowSettings("###LiveStack");
@@ -166,6 +168,11 @@ bool MainWindow::section(const char* id, const char* title, bool defaultOpen, bo
     sections_[id] = open;
     return open;
 }
+std::string MainWindow::telescopeControl(std::string_view request) {
+    bindNorthCamera(mailbox_,config_);
+    return setup_.remote(request,telescope_);
+}
+
 void MainWindow::save() {
     try {
         config_.outputDirectory = pathFromUtf8(output_);
@@ -247,6 +254,7 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
         revealSequenceFrames_ = 3;
         if (automaticLayout_) resetLayout_ = true;
     }
+    if (automaticLayout_ && previousZwo_ != zwo) resetLayout_ = true;
     previousConnected_ = s.connected;
     previousZwo_ = zwo;
     (void)desktop;  // All panels use client coordinates, never desktop positions.
@@ -305,6 +313,8 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu(tr("Finestre"))) {
+                ImGui::MenuItem(config_.language == "en" ? "LX200 Telescope" : "Telescopio LX200",
+                                nullptr, &telescope_.visible);
                 ImGui::MenuItem(tr("Fotocamera"), nullptr, &showSettings_);
                 ImGui::MenuItem("Live View", nullptr, &showLive_);
                 ImGui::MenuItem(zwo ? "ZWO Capture" : tr("Sequenze"), nullptr, &showSequence_);
@@ -323,6 +333,8 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu(tr("Impostazioni"))) {
+                if (ImGui::MenuItem("Setup...")) setup_.open = true;
+                ImGui::Separator();
                 if (ImGui::BeginMenu("MCP")) {
                     ImGui::TextWrapped("%s", mcpStatus_.c_str());
                     if (ImGui::Button(config_.language == "en" ? "Copy endpoint" : "Copia endpoint"))
@@ -439,14 +451,23 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
         // Split the camera first so it spans the full height, including the tool row.
         const float cameraWidth = std::clamp(em(20.5f) / std::max(1.f, size.x), .12f, .30f);
         const auto camera = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, cameraWidth, nullptr, &center);
-        const float toolsHeight = std::clamp(em(18) / std::max(1.f, size.y), .20f, .36f);
-        auto tools = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, toolsHeight, nullptr, &center);
-        // Match the lower tools to the preview and inspector above.
         const float width = std::max(1.f, size.x * (1.f - cameraWidth));
-        const float inspector = std::min(em(25) / width, .32f);
-        const auto sequence = ImGui::DockBuilderSplitNode(
-            tools, ImGuiDir_Left, kind == WorkspaceLayout::Compact ? .54f : 1.f - inspector, nullptr, &tools);
-        panelDocks_ = {camera, center, sequence, tools, tools};
+        const float toolsHeight = std::clamp(em(18) / std::max(1.f, size.y), .20f, .36f);
+        if (zwo) {
+            // Reserve the entire right edge for acquisition, including beside the bottom row.
+            const float captureWidth = std::min(em(23) / width, .36f);
+            const auto recording = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, captureWidth, nullptr, &center);
+            auto lower = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, toolsHeight, nullptr, &center);
+            const auto files = width * (1.f - captureWidth) >= em(46)
+                ? ImGui::DockBuilderSplitNode(lower, ImGuiDir_Left, .52f, nullptr, &lower) : lower;
+            panelDocks_ = {camera, center, recording, files, lower};
+        } else {
+            auto tools = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, toolsHeight, nullptr, &center);
+            const float inspector = std::min(em(25) / width, .32f);
+            const auto sequence = ImGui::DockBuilderSplitNode(
+                tools, ImGuiDir_Left, kind == WorkspaceLayout::Compact ? .54f : 1.f - inspector, nullptr, &tools);
+            panelDocks_ = {camera, center, sequence, tools, tools};
+        }
         const char* titles[]{cameraTitle, liveTitle, sequenceTitle, outputTitle, logTitle};
         for (size_t i = 0; i < panelDocks_.size(); ++i)
             ImGui::DockBuilderDockWindow(titles[i], panelDocks_[i]);
@@ -566,6 +587,15 @@ void MainWindow::render(const Snapshot& s, Preview preview, float monitorScale, 
             w->DockNode->TabBar->NextSelectedTabId = w->TabId;
         ImGui::SetWindowFocus(sequenceTitle);
         --revealSequenceFrames_;
+    }
+    if (telescope_.visible || telescope_.monitoring()) bindNorthCamera(mailbox_, config_);
+    setup_.render(config_.language == "en", telescope_.inUse());
+    updateNorthCapture();
+    telescope_.render(config_.language == "en");
+    if (telescope_.takePlateViewRequest()) {
+        showLive_ = true;
+        viewZwo_ = true;
+        viewStack_ = false;
     }
     resetLayout_ = false;
 }

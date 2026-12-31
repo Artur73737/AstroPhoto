@@ -19,6 +19,7 @@ Device info(const ASI_CAMERA_INFO& c) {
     Device d{c.CameraID, int(c.MaxWidth),          int(c.MaxHeight),
              c.BitDepth, c.IsColorCam == ASI_TRUE, c.IsCoolerCam == ASI_TRUE,
              c.Name};
+    d.pixelMicrons = c.PixelSize;
     for (int n : c.SupportedBins) {
         if (!n) break;
         d.bins.push_back(n);
@@ -351,6 +352,10 @@ void Camera::saveFits(const std::filesystem::path& file, const Frame& frame) {
          {"FLIP", std::to_string(flip)},
          {"BAYERPAT", quoted(d.color && channels == 1 && frame.format != ASI_IMG_Y8 ? d.bayer : "MONO")},
          {"SRCBITS", frame.format == ASI_IMG_RAW16 ? "16" : "8"},
+         {"SENSORW", std::to_string(d.width)},
+         {"SENSORH", std::to_string(d.height)},
+         {"XPIXSZ", std::to_string(d.pixelMicrons * p->bin)},
+         {"YPIXSZ", std::to_string(d.pixelMicrons * p->bin)},
          {"XBINNING", std::to_string(p->bin)},
          {"YBINNING", std::to_string(p->bin)}},
         channels);

@@ -11,7 +11,7 @@ bool SequenceEngine::active() const {
     return progress_.state == SequenceState::Running || progress_.state == SequenceState::Paused ||
            progress_.state == SequenceState::Stopping;
 }
-void SequenceEngine::start(const Config& c) {
+void SequenceEngine::start(const Config& c, std::uint64_t commandId) {
     if (active()) throw std::logic_error("Sequenza gia attiva");
     validate(c);
     if (c.sequence.empty()) throw std::invalid_argument("Sequenza vuota");
@@ -21,7 +21,9 @@ void SequenceEngine::start(const Config& c) {
     if (space <= c.reserveBytes) throw std::runtime_error("Spazio disco insufficiente");
     camera_.prepareHost(space - c.reserveBytes, c.saveDestination);
     config_ = c;
+    captureCommandId_ = commandId;
     progress_ = {};
+    progress_.commandId = commandId;
     for (const auto& i : c.sequence)
         progress_.total += static_cast<std::uint64_t>(i.count);
     progress_.state = SequenceState::Running;
@@ -34,11 +36,11 @@ void SequenceEngine::start(const Config& c) {
     nextCaptureAt_ = clock_.steadyNow();
     log_("Info", "Sequenza avviata");
 }
-void SequenceEngine::startSingle(const Config& c) {
+void SequenceEngine::startSingle(const Config& c, std::uint64_t commandId) {
     auto single = c;
     single.sequence = {c.singleCapture};
     single.sequence[0].count = 1;
-    start(single);
+    start(single, commandId);
     log_("Info", "Scatto singolo: " + frameName(c.singleCapture.type));
 }
 void SequenceEngine::pause() {
@@ -149,6 +151,7 @@ void SequenceEngine::tick() {
                 ++progress_.completed;
                 ++shotInRow_;
                 ++lastCapture_.revision;
+                lastCapture_.commandId = captureCommandId_;
                 lastCapture_.type = item.type;
                 lastCapture_.files = result.files;
                 lastCapture_.exposureMidpoint.reset();

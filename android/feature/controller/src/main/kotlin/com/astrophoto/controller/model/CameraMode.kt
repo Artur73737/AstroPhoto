@@ -4,9 +4,9 @@ import com.astrophoto.network.*
 import com.astrophoto.protocol.*
 
 enum class CameraMode(val title: String) {
-    Photo("Photo"), Sequence("Sequence"), Capture("Capture"), Focus("Focus"), Stack("Stack");
+    Photo("Photo"), Sequence("Sequence"), Capture("Capture"), Focus("Focus"), Stack("Stack"), Telescope("Telescopio");
     companion object {
-        fun available(zwo: Boolean) = if (zwo) listOf(Capture, Focus, Stack) else listOf(Photo, Sequence, Focus, Stack)
+        fun available(zwo: Boolean) = if (zwo) listOf(Capture, Focus, Stack, Telescope) else listOf(Photo, Sequence, Focus, Stack, Telescope)
     }
 }
 
@@ -32,6 +32,7 @@ fun shutterAction(state: RemoteState, mode: CameraMode): ShutterAction {
     if (state.snapshot.obj("autofocus").flag("active")) return ShutterAction(PrimaryAction.StopStarFocus, "Stop stellar autofocus", true, true)
     val ready = state.snapshot.flag("connected") && state.canChangeCamera
     return when (mode) {
+        CameraMode.Telescope -> ShutterAction(PrimaryAction.Settings, "Telescopio", false)
         CameraMode.Photo -> ShutterAction(PrimaryAction.Photo, "Take photo", ready && !state.isZwo)
         CameraMode.Sequence -> ShutterAction(PrimaryAction.Sequence, "Start sequence", ready && !state.isZwo)
         CameraMode.Capture -> ShutterAction(PrimaryAction.Capture, "Start saving native frames", ready && state.isZwo)

@@ -505,9 +505,9 @@ CameraWorker::CameraWorker(Mailbox& mailbox, Config config, std::filesystem::pat
                                     state.liveView = false;
                                 }
                                 if (cmd.action == Action::CaptureSingle)
-                                    engine->startSingle(cmd.config);
+                                    engine->startSingle(cmd.config, cmd.id);
                                 else
-                                    engine->start(cmd.config);
+                                    engine->start(cmd.config, cmd.id);
                                 break;
                             case Action::Pause:
                                 engine->pause();

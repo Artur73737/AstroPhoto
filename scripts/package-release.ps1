@@ -1,4 +1,4 @@
-param([string]$BuildDirectory='out/build', [string]$Version='0.10.12', [switch]$Isolated)
+param([string]$BuildDirectory='out/build', [string]$Version='0.10.15', [switch]$Isolated)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $build=Join-Path $root "$BuildDirectory/Release"
@@ -18,7 +18,7 @@ if(Test-Path -LiteralPath $stage){
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 New-Item -ItemType Directory -Force $stage,$release,$work,$wix | Out-Null
-foreach($name in @('AstroController.exe','EDSDK.dll','EdsImage.dll','defaults.json','Cousine-Regular.ttf')){
+foreach($name in @('AstroController.exe','EDSDK.dll','EdsImage.dll','defaults.json','Cousine-Regular.ttf','telescope-catalog.tsv')){
     Copy-Item -LiteralPath (Join-Path $build $name) -Destination $stage
 }
 Copy-Item -LiteralPath (Join-Path $build 'ASICamera2.dll') -Destination $stage
@@ -87,7 +87,7 @@ foreach($file in Get-ChildItem -LiteralPath "$stage/licenses" -Recurse -File -Fi
 }
 $unexpected=@(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object Extension -in '.md','.png','.jpg','.cpp','.hpp','.h','.ps1')
 if($unexpected.Count){throw 'Development/documentation files leaked into the installer payload'}
-$rootFiles=@('AstroController.exe','ASICamera2.dll','EDSDK.dll','EdsImage.dll','msvcp140.dll','msvcp140_atomic_wait.dll','vcruntime140.dll','vcruntime140_1.dll','defaults.json','Cousine-Regular.ttf')
+$rootFiles=@('AstroController.exe','ASICamera2.dll','EDSDK.dll','EdsImage.dll','msvcp140.dll','msvcp140_atomic_wait.dll','vcruntime140.dll','vcruntime140_1.dll','defaults.json','Cousine-Regular.ttf','telescope-catalog.tsv')
 if(@(Get-ChildItem -LiteralPath $stage -File | Where-Object Name -notin $rootFiles).Count){throw 'Unexpected runtime root file'}
 if(!(Test-Path -LiteralPath "$wix/candle.exe")){
     $zip=Join-Path $wix 'wix314-binaries.zip'

@@ -13,8 +13,8 @@ class CameraModeTest {
         active?.let { name -> put(name, buildJsonObject { if(name == "sequence") put("state", "Running") else put("active", true) }) }
     })
     @Test fun availableModesRespectBackendWithoutInventingVideoSupport() {
-        assertEquals(listOf(CameraMode.Photo, CameraMode.Sequence, CameraMode.Focus, CameraMode.Stack), CameraMode.available(false))
-        assertEquals(listOf(CameraMode.Capture, CameraMode.Focus, CameraMode.Stack), CameraMode.available(true))
+        assertEquals(listOf(CameraMode.Photo, CameraMode.Sequence, CameraMode.Focus, CameraMode.Stack, CameraMode.Telescope), CameraMode.available(false))
+        assertEquals(listOf(CameraMode.Capture, CameraMode.Focus, CameraMode.Stack, CameraMode.Telescope), CameraMode.available(true))
         assertEquals(CameraMode.Capture, resolveMode(state(true), CameraMode.Photo))
         assertEquals(CameraMode.Photo, resolveMode(state(), CameraMode.Capture))
     }

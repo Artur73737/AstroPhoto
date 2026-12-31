@@ -1,4 +1,6 @@
 #pragma once
+#include <astro/ui/workspace/Setup.hpp>
+#include <astro/ui/panels/telescope/TelescopePanel.hpp>
 #include <astro/core/domain/Core.hpp>
 #include <astro/ui/layout/desktop/DesktopLayout.hpp>
 #include <astro/ui/layout/docking/WorkspaceLayout.hpp>
@@ -79,6 +81,7 @@ public:
         openUpdatePopup_ = updateNotice_.available || updateNotice_.manual;
     }
     bool takeUpdateCheckRequest() { return std::exchange(updateCheckRequested_, false); }
+    std::string telescopeControl(std::string_view request);
 
 private:
     struct NativeControlEdit {
@@ -121,6 +124,8 @@ private:
     void openSessionFolder();
     bool section(const char* id, const char* title, bool defaultOpen = true, bool tree = false);
     Mailbox& mailbox_;
+    TelescopePanel telescope_;
+    SetupDialog setup_;
     Config config_;
     RemoteStatus remote_;
     bool showLanRequest_{};

@@ -156,7 +156,9 @@ Result calculate(const Wcs& w, const Observation& o) {
     if (!up) throw std::runtime_error("Vertical projection unavailable");
     out.measuredRoll = std::atan2(up->x - c.x, up->y - c.y) / r;
     if (std::abs(angle(out.measuredRoll - o.roll)) > o.rollTolerance + o.levelingSigma * 3)
-        throw std::invalid_argument("Solved orientation contradicts section 3.6 landscape/level declaration");
+        throw std::invalid_argument("Measured roll " + std::to_string(out.measuredRoll) +
+            " deg differs from declared roll " + std::to_string(o.roll) +
+            " deg. Verify camera orientation, site and exposure UTC.");
     auto north = out.northHorizon;
     if (north) out.northBearingInImage = std::atan2(north->x - c.x, north->y - c.y) / r;
     // Propagate local sensitivity, including circular azimuth and the zenith singularity.

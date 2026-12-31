@@ -8,6 +8,9 @@ target_link_libraries(AstroCanonController PRIVATE astro_mcp_protocol astro_ui a
 add_custom_command(TARGET AstroCanonController POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/configuration/defaults/resources/defaults.json" "$<TARGET_FILE_DIR:AstroCanonController>/defaults.json")
 add_custom_command(TARGET AstroCanonController POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/external/imgui/misc/fonts/Cousine-Regular.ttf" "$<TARGET_FILE_DIR:AstroCanonController>/Cousine-Regular.ttf")
 add_custom_command(TARGET AstroCanonController POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/assets/telescope/telescope-catalog.tsv" "$<TARGET_FILE_DIR:AstroCanonController>/telescope-catalog.tsv"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/licenses/telescope-catalog" "$<TARGET_FILE_DIR:AstroCanonController>/licenses/telescope-catalog")
+add_custom_command(TARGET AstroCanonController POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/licenses/nina-livestack" "$<TARGET_FILE_DIR:AstroCanonController>/licenses/nina-livestack"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/stacking/registration/geometry/src/NinaGeometry.cpp" "${CMAKE_SOURCE_DIR}/src/stacking/model/include/astro/stacking/model/StackMath.hpp" "$<TARGET_FILE_DIR:AstroCanonController>/licenses/nina-livestack"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/licenses/hocus-focus" "$<TARGET_FILE_DIR:AstroCanonController>/licenses/hocus-focus"

@@ -8,5 +8,5 @@ struct Match {
     double rms{};
 };
 Match recover(const std::vector<stacking::Point>&, const std::vector<stacking::Point>&, int, int, int,
-              const std::function<bool()>&, const std::function<void(const std::string&)>&);
+              const std::function<bool()>&, const std::function<void(const std::string&)>&, double fieldHeightDeg = 0);
 }  // namespace astro::north::detail

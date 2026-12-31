@@ -135,6 +135,7 @@ struct CapturedPhoto {
     FrameType type{FrameType::Light};
     std::vector<std::filesystem::path> files;
     std::optional<std::chrono::system_clock::time_point> exposureMidpoint;
+    std::uint64_t commandId{};
 };
 struct ImageRect {
     int x{}, y{}, width{}, height{};
@@ -265,13 +266,14 @@ struct Progress {
     std::string detail;
     double exposureSeconds{}, exposureElapsed{};
     bool exposureActive{};
+    std::uint64_t commandId{};
 };
 using Log = std::function<void(const std::string&, const std::string&)>;
 class SequenceEngine {
 public:
     SequenceEngine(ICamera&, IFileSystem&, IClock&, Log);
-    void start(const Config&);
-    void startSingle(const Config&);
+    void start(const Config&, std::uint64_t commandId = 0);
+    void startSingle(const Config&, std::uint64_t commandId = 0);
     void tick();
     void pause();
     void resume();
@@ -296,6 +298,7 @@ private:
     SteadyTime nextCaptureAt_{}, exposureStarted_{};
     std::chrono::system_clock::time_point exposureUtc_{};
     CapturedPhoto lastCapture_;
+    std::uint64_t captureCommandId_{};
     std::uint64_t counter_{};
     int shotInRow_{}, retries_{};
     bool captureStarted_{};

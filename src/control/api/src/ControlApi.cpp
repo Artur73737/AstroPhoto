@@ -420,6 +420,11 @@ ControlJson ControlApi::call(const J& request, const std::function<J(const J&)>&
         return J::parse(ui::zwoNorthControl(p.dump()));
     }
 #endif
+    if (method == "telescope") {
+        auto result = J::parse(ui_.telescopeControl(p.dump()));
+        result["ok"] = true;
+        return result;
+    }
     if (method == "config") return {{"ok", true}, {"config", J::parse(ConfigManager::toJson(ui_.controlConfig()))}};
     if (method == "config_patch") {
         if (s.stack.active || s.pointAutofocus.active() || s.autofocus.active() ||

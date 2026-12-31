@@ -41,9 +41,14 @@ bool shape(const Transform& t, int height) {
 }
 Match recover(const std::vector<Point>& reference, const std::vector<Point>& sources, int width, int height,
               int timeoutSeconds, const std::function<bool()>& cancelled,
-              const std::function<void(const std::string&)>& progress) {
+              const std::function<void(const std::string&)>& progress, double fieldHeightDeg) {
     auto start = std::chrono::steady_clock::now();
-    if (sources.size() < 12) throw std::runtime_error("Insufficient independent polar stars");
+    if (sources.size() < 12)
+        throw std::runtime_error("Polar search: " + std::to_string(sources.size()) +
+                                 " candidates, need at least 12. Check focus and exposure.");
+    const double radians = std::acos(-1.) / 180.;
+    const double expectedScale = fieldHeightDeg > 0 && fieldHeightDeg < 15
+        ? height * radians / (2 * std::tan(fieldHeightDeg * radians * .5)) : 0.;
     if (progress) progress("Polar recovery: matching scale-invariant Gaia triangle patterns");
     auto rt = triangles(reference, 130), it = triangles(sources, 45);
     // Uniform image bins make unique nearest-neighbour verification bounded.
@@ -97,6 +102,7 @@ Match recover(const std::vector<Point>& reference, const std::vector<Point>& sou
                 continue;
             }
             if (!shape(t, height)) continue;
+            if (expectedScale > 0 && std::abs(std::hypot(t.a, t.c) / expectedScale - 1.) > .2) continue;
             auto matched = pairs(t, 3);
             if (matched.size() < 12) continue;
             for (int n = 0; n < 3; ++n) {

@@ -16,7 +16,7 @@ std::wstring quote(const std::filesystem::path& p) {
     if (text.find(L'"') != text.npos) throw std::invalid_argument("Invalid extraction path");
     return L"\"" + text + L"\"";
 }
-std::vector<Point> extract(const std::filesystem::path& source, const StackOptions& options,
+static std::vector<Point> extractAtSnr(int snrLimit, const std::filesystem::path& source, const StackOptions& options,
                            const std::function<bool()>& cancelled,
                            const std::function<void(const std::string&)>& progress) {
     static std::atomic<unsigned long long> serial{};
@@ -30,7 +30,7 @@ std::vector<Point> extract(const std::filesystem::path& source, const StackOptio
         throw std::runtime_error("Polar input exceeds transfer budget");
     std::filesystem::copy_file(source, input);
     auto executable = std::filesystem::absolute(pathFromUtf8(options.solverExecutable));
-    std::wstring command = quote(executable) + L" -f " + quote(input) + L" -extract 20 -z 1";
+    std::wstring command = quote(executable) + L" -f " + quote(input) + L" -extract " + std::to_wstring(snrLimit) + L" -z 1";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -77,6 +77,17 @@ std::vector<Point> extract(const std::filesystem::path& source, const StackOptio
     }
     std::stable_sort(points.begin(), points.end(), [](auto a, auto b) { return a.flux > b.flux; });
     if (points.size() > 500) points.resize(500);
+    return points;
+}
+std::vector<Point> extract(const std::filesystem::path& source, const StackOptions& options,
+                           const std::function<bool()>& cancelled,
+                           const std::function<void(const std::string&)>& progress) {
+    auto points = extractAtSnr(20, source, options, cancelled, progress);
+    if (points.size() < 45 && !(cancelled && cancelled())) {
+        if (progress) progress("Sparse field: retrying ASTAP extraction at SNR 7");
+        auto faint = extractAtSnr(7, source, options, cancelled, progress);
+        if (faint.size() > points.size()) return faint;
+    }
     return points;
 }
 }  // namespace astro::north::detail

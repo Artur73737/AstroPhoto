@@ -1,0 +1,2 @@
+# Empty catalog columns are represented by trailing tab delimiters.
+assets/telescope/telescope-catalog.tsv text eol=lf whitespace=-blank-at-eol
